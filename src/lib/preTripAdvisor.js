@@ -101,8 +101,12 @@ function addDaysLocal(baseDate, offsetDays) {
   return d;
 }
 
+function monthDay(date) {
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
+
 /**
- * 生成快捷出行日期胶囊（明天 / 本周六 / 下周六），方便用户一键勾选以触发闭馆与预约核对。
+ * 生成快捷出行日期（明天和接下来的两个周六）。
  * @param {Date} [clock]
  */
 export function quickTripDatePresets(clock = new Date()) {
@@ -112,16 +116,20 @@ export function quickTripDatePresets(clock = new Date()) {
   const daysToSat = dow === 6 ? 0 : (6 - dow + 7) % 7;
   const thisSat = addDaysLocal(today, daysToSat === 0 ? 7 : daysToSat);
   const nextSat = addDaysLocal(thisSat, 7);
+  const saturdayPreset = (key, date) => {
+    const label = `${monthDay(date)}（周六）`;
+    return { key, label, shortLabel: label, ymd: formatYmdLocal(date) };
+  };
 
   const items = [
     {
       key: 'tomorrow',
-      label: `明天（${tomorrow.getMonth() + 1}.${tomorrow.getDate()} ${WEEKDAY_NAMES[tomorrow.getDay()]}）`,
+      label: `明天（${monthDay(tomorrow)} ${WEEKDAY_NAMES[tomorrow.getDay()]}）`,
       shortLabel: '明天',
       ymd: formatYmdLocal(tomorrow)
     },
-    { key: 'this-sat', label: `周六（${thisSat.getMonth() + 1}.${thisSat.getDate()}）`, shortLabel: '本周六', ymd: formatYmdLocal(thisSat) },
-    { key: 'next-sat', label: `下周六（${nextSat.getMonth() + 1}.${nextSat.getDate()}）`, shortLabel: '下周六', ymd: formatYmdLocal(nextSat) }
+    saturdayPreset('this-sat', thisSat),
+    saturdayPreset('next-sat', nextSat)
   ];
   const seen = new Set();
   return items.filter((item) => {
@@ -213,7 +221,7 @@ export function analyzePreTripReadiness(routebook, { claimsForStop = () => [], v
       day,
       index,
       dateYmd: formatYmdLocal(dateObj),
-      dateShort: `${dateObj.getMonth() + 1}月${dateObj.getDate()}日`,
+      dateShort: monthDay(dateObj),
       weekdayIndex,
       weekdayLabel: WEEKDAY_NAMES[weekdayIndex]
     };
@@ -257,10 +265,11 @@ export function analyzePreTripReadiness(routebook, { claimsForStop = () => [], v
     if (resHint) {
       const daysUntilStop = daysUntilDeparture !== null && sched ? daysUntilDeparture + sched.index : null;
       let timingNote = resHint;
-      if (daysUntilStop === 0) timingNote = `今天游览 · ${resHint}`;
-      else if (daysUntilStop > 0) {
-        const reminder = leadDays && daysUntilStop <= leadDays ? `已进入参考预约窗口（${resHint}）` : resHint;
-        timingNote = `距该站还有 ${daysUntilStop} 天 · ${reminder}`;
+      if (daysUntilStop != null && daysUntilStop >= 0) {
+        const visit = daysUntilStop === 0 ? '今天到访' : daysUntilStop === 1 ? '明天到访' : `${daysUntilStop} 天后到访`;
+        const leadHint = Number.isInteger(leadDays) ? `建议提前 ${leadDays} 天预约` : resHint;
+        const reminder = leadDays && daysUntilStop <= leadDays ? `现在可以去看看能不能约（${leadHint}）` : resHint;
+        timingNote = `${visit} · ${reminder}`;
       }
       reservationPlans.push({
         stopId: stop.id,
@@ -340,6 +349,7 @@ export function analyzeTransitWindow(stops = [], days = [], constraints = {}) {
 
   const firstDay = days[0] || 'Day 1';
   const lastDay = days.at(-1) || firstDay;
+  const dayLabel = (day) => String(day).replace(/^Day\s*(\d+)$/i, '第 $1 天');
   const firstDayStops = stops.filter((s) => (s.day || 'Day 1') === firstDay);
   const lastDayStops = stops.filter((s) => (s.day || 'Day 1') === lastDay);
 
@@ -354,7 +364,12 @@ export function analyzeTransitWindow(stops = [], days = [], constraints = {}) {
       .filter((x) => x.startMin != null)
       .sort((a, b) => a.startMin - b.startMin);
     if (withStart.length && withStart[0].startMin < arrMin + 25) {
-      arrivalConflict = `${firstDay} 首站「${withStart[0].stop.name}」排在 ${withStart[0].stop.time}，紧贴 ${arrivalTime} 到站时间`;
+      const { startMin, stop } = withStart[0];
+      const gap = startMin - arrMin;
+      arrivalConflict =
+        gap < 0
+          ? `${dayLabel(firstDay)} ${arrivalTime} 才到，第一站排在 ${formatClockMinutes(startMin)}，建议往后挪一挪。`
+          : `${dayLabel(firstDay)}首站「${stop.name}」排在 ${formatClockMinutes(startMin)}，距 ${arrivalTime} 到达只留了 ${gap} 分钟赶路。`;
     }
   }
 
@@ -368,14 +383,19 @@ export function analyzeTransitWindow(stops = [], days = [], constraints = {}) {
       .filter(Boolean)
       .sort((a, b) => b.endMin - a.endMin);
     if (withEnd.length && withEnd[0].endMin > depMin - 50) {
-      departureConflict = `${lastDay} 末站「${withEnd[0].stop.name}」预计逛到 ${formatClockMinutes(withEnd[0].endMin)}，距 ${departureTime} 返程较紧`;
+      const { endMin, stop } = withEnd[0];
+      const gap = depMin - endMin;
+      departureConflict =
+        gap < 0
+          ? `${dayLabel(lastDay)} ${departureTime} 返程，按计划要逛到 ${formatClockMinutes(endMin)}，建议提前离开「${stop.name}」。`
+          : `${dayLabel(lastDay)}末站「${stop.name}」预计逛到 ${formatClockMinutes(endMin)}，距 ${departureTime} 返程只留了 ${gap} 分钟赶路。`;
     }
   }
 
   const parts = [];
-  if (arrivalTime || arrivalHub) parts.push(`首日${arrivalTime ? ` ${arrivalTime}` : ''}到${arrivalHub || '目的地'}`);
+  if (arrivalTime || arrivalHub) parts.push(`第 1 天${arrivalTime ? ` ${arrivalTime} ` : ''}${arrivalHub ? `到${arrivalHub}` : '到达'}`);
   if (departureTime || departureHub) {
-    parts.push(`末日${departureTime ? ` ${departureTime}` : ''}从${departureHub || '车站'}返程${leaveByClock ? `（建议 ${leaveByClock} 动身去车站）` : ''}`);
+    parts.push(`最后一天${departureTime ? ` ${departureTime} ` : ''}${departureHub ? `从${departureHub}` : ''}返程（请提前确认路程，留出候车或安检时间）`);
   }
 
   return {

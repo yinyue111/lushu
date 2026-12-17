@@ -86,5 +86,6 @@ test('B5: api client surfaces the offline-cache flag and App skips conflict dete
   assert.match(app, /if \(refreshDecision\.conflict\) \{/);
   // The notice is only raised inside the conflict branch.
   const idx = app.indexOf('if (refreshDecision.conflict) {');
-  assert.ok(app.indexOf("setRoutebookRefreshNotice('两个版本都存进了「我的」") > idx);
+  assert.ok(app.indexOf('setRoutebookRefreshNotice(', idx) > idx);
+  assert.ok(app.indexOf('两个版本都保存在「我的」里') > idx);
 });

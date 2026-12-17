@@ -316,7 +316,7 @@ for (const code of ['PROFILE_NOT_REGISTERED', 'PROFILE_TOKEN_REQUIRED']) {
   const failure = classifyCheckinSyncError({ status: 403, code }, { now: RETRY_STARTED_AT });
   assert.equal(failure.retryable, true, `${code} must stay retryable instead of a dead end`);
   assert.equal(failure.retryAt, '2026-07-16T08:30:15.000Z');
-  assert.match(failure.guidance, /身份未同步/, `${code} must carry recovery guidance`);
+  assert.match(failure.guidance, /检查登录和同步设置/, `${code} must carry recovery guidance`);
 }
 const profileBlocked = markCheckinFailed(
   markCheckinSyncing(
@@ -332,7 +332,7 @@ const profileBlocked = markCheckinFailed(
   { now: RETRY_STARTED_AT }
 );
 assert.equal(profileBlocked[0].clientSyncRetryable, true);
-assert.match(profileBlocked[0].clientSyncError, /身份未同步/, 'profile sync failures must surface the guidance text');
+assert.match(profileBlocked[0].clientSyncError, /检查登录和同步设置/, 'profile sync failures must surface the guidance text');
 
 assert.throws(() => queueCheckin([], { status: 'visited' }), /clientLocalId/);
 

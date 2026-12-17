@@ -9,6 +9,8 @@ import { getProfile, profileRoutebookFields } from '../../lib/profile';
 import { formatStayText } from '../../lib/routeMeta.js';
 import { getRouteTrustBadgeState, getStopTrustState, maskTrustMetrics } from '../../lib/trust';
 import { preserveRoutebookConflictDraft } from '../../lib/routebookConflict';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
+import { shareTrustText } from './routebookModel';
 import { Sheet } from '../ui/sheet';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { Button } from '../ui/button';
@@ -96,7 +98,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       await copyText(url, '已生成并复制朋友链接：只有拿到链接的人能打开', '已生成朋友链接；浏览器未允许自动复制，请手动复制上方链接');
     } catch (error) {
       setFriendState((prev) => ({ ...prev, loading: false }));
-      setShareState((prev) => ({ ...prev, message: `朋友链接生成失败：${error.message}` }));
+      setShareState((prev) => ({ ...prev, message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '没能生成朋友链接。路书还在，请稍后再试。' }));
     }
   }
 
@@ -123,7 +125,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       setShareState((prev) => ({ ...prev, message: '朋友链接已停用，之前发出去的链接打不开了' }));
     } catch (error) {
       setFriendState((prev) => ({ ...prev, loading: false }));
-      setShareState((prev) => ({ ...prev, message: `停用失败：${error.message}` }));
+      setShareState((prev) => ({ ...prev, message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时没能停用朋友链接，请稍后再试。' }));
     }
   }
 
@@ -141,7 +143,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       return;
     }
     if (isCuratedRoute) {
-      setShareState((prev) => ({ ...prev, loading: false, message: '精选路线请先『定制同款』复制为个人路书再发布' }));
+      setShareState((prev) => ({ ...prev, loading: false, message: curatedHint }));
       return;
     }
     let routeId = routebook.publicId || routebook.id;
@@ -190,11 +192,10 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       if (error?.status === 409 && ['VERSION_CONFLICT', 'ROUTEBOOK_VERSION_CONFLICT', 'EXPECTED_VERSION_REQUIRED'].includes(error?.code) && routeId) {
         const conflictCopy = preserveRoutebookConflictDraft(pendingSnapshot, '发布版本冲突');
         if (conflictCopy.saved) onConflictDraftSaved?.(conflictCopy.draft);
-        const recoveryText = conflictCopy.saved
-          ? `待发布内容已保留为“${conflictCopy.draft.title}”，可在“我的”中继续编辑。`
-          : '冲突副本未能写入本地存储，请暂时不要关闭当前页面。';
+        const recoveryText = conflictCopy.saved ? `已另存为「${conflictCopy.draft.title}」，可以在「我的」里继续编辑。` : '没能保存副本，请先别关掉这个页面。';
+        const conflictMessage = `路书有了新改动，这次没有提交。${recoveryText}`;
         if (requestSequenceRef.current !== operationSequence) {
-          setShareState((previous) => ({ ...previous, loading: false, message: `发布未提交：当前已有后续操作，未启动旧版本刷新。${recoveryText}` }));
+          setShareState((previous) => ({ ...previous, loading: false, message: conflictMessage }));
           return;
         }
         const refreshSequence = ++requestSequenceRef.current;
@@ -206,33 +207,36 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
             setShareState((previous) => ({
               ...previous,
               loading: false,
-              message: `发布未提交：刷新期间当前页面已有新更新，未用较早响应覆盖。${recoveryText}`
+              message: conflictMessage
             }));
             return;
           }
-          const latestVersion = currentRoutebookVersion(latestRoutebook) ?? error.currentVersion;
           const isPublished = ['published', 'featured'].includes(latestRoutebook?.publishStatus);
           const latestUrl = isPublished ? new URL(`/share/${latestRoutebook.publicId || routeId}`, window.location.origin).toString() : '';
           onShared?.(latestRoutebook);
           setShareState({
             loading: false,
-            message: `没有重复发布：云端${latestVersion != null ? `已更新到 v${latestVersion}` : '版本已更新'}，已刷新最新内容。${isPublished ? '当前版本已经公开，可再次点击复制链接。' : '请重新检查后再发布。'}${recoveryText}`,
+            message: `${conflictMessage}${isPublished ? '最新版本已公开，可以复制链接。' : '请看过最新内容再申请公开。'}`,
             url: latestUrl
           });
         } catch (refreshError) {
           setShareState({
             loading: false,
-            message: `没有发布：云端${Number.isInteger(error.currentVersion) ? `已更新到 v${error.currentVersion}` : '版本已更新'}，自动刷新失败（${refreshError.message}）。${recoveryText}`,
+            message: `${conflictMessage}${isNetworkFailure(refreshError) ? NETWORK_ERROR_TEXT : '暂时没能打开最新内容，请稍后再试。'}`,
             url: shareState.url
           });
         }
         return;
       }
       if (error?.code === 'IMPORTED_ROUTEBOOK_PUBLIC_DISABLED' || error?.code === 'PUBLIC_PUBLISHING_DISABLED') {
-        setShareState({ loading: false, message: `暂不能公开发布：${error.message}`, url: shareState.url });
+        setShareState({ loading: false, message: '暂时不能公开这条路书，可以用朋友链接分享。', url: shareState.url });
         return;
       }
-      setShareState({ loading: false, message: `发布失败：${error.message}`, url: shareState.url });
+      setShareState({
+        loading: false,
+        message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '没能提交公开申请。路书还在，请稍后再试。',
+        url: shareState.url
+      });
     }
   }
 
@@ -286,12 +290,12 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       }));
     } catch (error) {
       setPosterState((prev) => ({ ...prev, loading: false }));
-      setShareState((prev) => ({ ...prev, message: `长图生成失败：${error.message}` }));
+      setShareState((prev) => ({ ...prev, message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '没能生成长图。路书还在，请稍后再试。' }));
     }
   }
 
   const cover = cityCover(routebook.city);
-  const curatedHint = '精选路线请先「定制同款」复制为个人路书再发布';
+  const curatedHint = '请先把精选路线改成自己的路书，再申请公开。';
 
   return (
     <>
@@ -491,7 +495,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
         </div>
 
         <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-4 border-t border-line bg-white/95 px-6 py-3 backdrop-blur max-md:-mx-5 max-md:-mb-5 max-md:px-5">
-          {!isCuratedRoute && !shareUrl && <p className="mb-2 text-sm font-bold text-ink">邀请朋友一起改（免注册）</p>}
+          {!isCuratedRoute && !shareUrl && <p className="mb-2 text-sm font-bold text-ink">邀请朋友一起选地点（免注册）</p>}
           <div className="flex flex-wrap gap-2">
             {/* V-U19: most people just want to send it to a friend; 申请公开 is the secondary path. */}
             {shareUrl ? (
@@ -552,7 +556,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
         {shareUrl ? (
           <p className="mt-3 rounded-tile bg-canvas px-3 py-2 font-mono text-xs break-all text-ink-2">{shareUrl}</p>
         ) : isCuratedRoute ? (
-          <p className="mt-3 text-sm text-muted">{`${curatedHint}。`}</p>
+          <p className="mt-3 text-sm text-muted">{curatedHint}</p>
         ) : null}
       </Sheet>
       <ConfirmDialog
@@ -586,12 +590,12 @@ function buildShareText(routebook) {
   const stops = routebook.stops ?? [];
   const lines = [
     `📍 ${routebook.title}`,
-    `🛡 ${getRouteTrustBadgeState(routebook).text}`,
+    `🛡 ${shareTrustText(routebook)}`,
     `📝 ${routebook.summary}`,
     '',
-    ...stops.slice(0, 8).map((s, i) => `${i + 1}. ${s.time} ${s.name}（${s.stay}·${s.cost}）`),
+    ...stops.slice(0, 8).map((s, i) => `${i + 1}. ${s.time} ${s.name}（${formatStayText(s.stay)} · ${s.cost}）`),
     '',
-    '— 由可信路书 AI 生成，出发前请核对营业时间'
+    '— 来自 AI 可信路书，出发前请核对营业时间。'
   ];
   return lines.join('\n');
 }

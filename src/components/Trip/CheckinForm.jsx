@@ -11,9 +11,9 @@ const MAX_PHOTO_DATA_URL_LENGTH = 400 * 1024;
 
 const QUEUE_QUICK_OPTIONS = [
   { label: '不用排', value: '0 分钟' },
-  { label: '15 分钟内', value: '15 分钟' },
-  { label: '30 分钟左右', value: '30 分钟' },
-  { label: '1 小时以上', value: '60 分钟' }
+  { label: '约 15 分钟', value: '15 分钟' },
+  { label: '约 30 分钟', value: '30 分钟' },
+  { label: '约 1 小时', value: '60 分钟' }
 ];
 
 function readFileAsDataUrl(file) {
@@ -51,7 +51,7 @@ async function compressImageToDataUrl(file, maxEdge = 1280, quality = 0.8) {
 }
 
 /** @param {Record<string, any>} props */
-export default function CheckinForm({ onSubmit, onCancel, travelers = ['我'], onAddTraveler = undefined }) {
+export default function CheckinForm({ onSubmit, onCancel, travelers = ['我'], onAddTraveler = undefined, cloudSyncOff = true }) {
   const fieldPrefix = useId().replaceAll(':', '');
   const [queue, setQueue] = useState('');
   const [cost, setCost] = useState('');
@@ -102,7 +102,7 @@ export default function CheckinForm({ onSubmit, onCancel, travelers = ['我'], o
     try {
       const dataUrl = await compressImageToDataUrl(file, 1280, 0.8);
       if (dataUrl.length > MAX_PHOTO_DATA_URL_LENGTH) {
-        setPhotoError('照片压缩后仍超过 400KB，本次不上传；请稍后重拍或换一张照片。');
+        setPhotoError('照片压缩后还是太大，没能上传。可以换一张，也可以先打卡。');
         return;
       }
       setPhotoData(dataUrl);
@@ -156,7 +156,7 @@ export default function CheckinForm({ onSubmit, onCancel, travelers = ['我'], o
           {gps ? (
             <span className="font-semibold text-success-ink">已附带当前定位（精度约 {gps.accuracy} 米）</span>
           ) : (
-            gpsError || '顺手附带定位可帮后来人确认这里正常开放（选填）'
+            gpsError || '选填。附上定位，可以核对你是否到过这里。'
           )}
         </span>
         <Button size="sm" variant={gps ? 'soft' : 'outline'} onClick={locate}>
@@ -336,7 +336,9 @@ export default function CheckinForm({ onSubmit, onCancel, travelers = ['我'], o
               <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-ink-2 shadow-card">{photoData ? '重选' : '添加照片'}</span>
             </label>
             <input id={`${fieldPrefix}-photo`} className="sr-only" type="file" accept="image/*" onChange={handlePhotoChange} />
-            <span className="text-meta leading-snug text-muted">会压缩后上传；没网时先存在手机里，联网自动补传。</span>
+            <span className="text-meta leading-snug text-muted">
+              {cloudSyncOff ? '照片先存在这台设备上，开启云端同步后才会上传。' : '照片会压缩后上传。没网时先存在这台设备上，联网后自动补传。'}
+            </span>
           </div>
           {photoError && <p className="text-meta font-semibold text-lemon-ink">{photoError}</p>}
         </div>

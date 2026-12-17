@@ -12,7 +12,7 @@ export default function RoadbooksPage() {
   const failures = useLoad(() => adminGet(`/failures${query({ profileId: filters.profileId })}`), [filters.profileId]);
   const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }));
   return (
-    <Page title="路书" description="按路书 ID、城市或用户 ID 查。可下架分享链接、重跑联网核对。">
+    <Page title="路书" description="可按路书 ID、标题、城市或资料 ID 查找。">
       <Card>
         <form
           className="grid gap-3 sm:grid-cols-4"
@@ -23,7 +23,7 @@ export default function RoadbooksPage() {
         >
           <Field label="路书 ID 或标题">{(id) => <input id={id} className={inputClass} value={form.q} onChange={set('q')} />}</Field>
           <Field label="城市">{(id) => <input id={id} className={inputClass} value={form.city} onChange={set('city')} />}</Field>
-          <Field label="用户 ID">{(id) => <input id={id} className={inputClass} value={form.profileId} onChange={set('profileId')} />}</Field>
+          <Field label="资料 ID">{(id) => <input id={id} className={inputClass} value={form.profileId} onChange={set('profileId')} />}</Field>
           <div className="flex items-end">
             <Button type="submit" variant="primary" disabled={loading}>
               查找
@@ -102,7 +102,7 @@ function RoadbookCard({ rb, onDone }) {
           <dd className="inline">{formatTime(rb.updatedAt)}</dd>
         </div>
         <div>
-          <dt className="inline text-muted">账号：</dt>
+          <dt className="inline text-muted">账号 ID：</dt>
           <dd className="inline font-mono">
             {rb.accountId ? (
               <a
@@ -122,7 +122,7 @@ function RoadbookCard({ rb, onDone }) {
           </dd>
         </div>
         <div>
-          <dt className="inline text-muted">详情：</dt>
+          <dt className="inline text-muted">资料 ID：</dt>
           <dd className="inline font-mono text-muted">{rb.profileId || '—'}</dd>
         </div>
       </dl>

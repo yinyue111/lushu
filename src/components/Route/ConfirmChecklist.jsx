@@ -3,13 +3,20 @@ import { ArrowLeftRight, CalendarPlus, Check, CloudRain, ExternalLink, Loader2, 
 import { collectRouteConfirmEntries, groupConfirmItems, readAcks, writeAcks } from '../../lib/confirmChecklist';
 import { analyzePreTripReadiness, quickTripDatePresets } from '../../lib/preTripAdvisor';
 import { exactProductForStop, productsForRoutebook } from '../../lib/products';
-import { productCtaLabel } from './routebookModel';
 import { getCityWeather, saveRoutebookConfirmAcks } from '../../lib/api';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 
 const ESSENTIAL_CONFIRM_KINDS = new Set(['reservation', 'hours', 'position']);
+
+function shortDateText(value) {
+  return String(value || '').replace(/^(\d+)\s*月\s*(\d+)\s*日$/, '$1 月 $2 日');
+}
+
+function dayText(value) {
+  return String(value || '').replace(/^Day\s*(\d+)$/i, '第 $1 天');
+}
 
 /**
  * 「我知道了」勾选：即时写本机 localStorage，登录主人路书同时防抖同步到云端（供多端与私密朋友链接只读共享）。
@@ -85,7 +92,7 @@ function StopProductAction({ kind, stopId, stopName, city, products, onInspectSt
       }}
       className="inline-flex min-h-11 items-center rounded-full bg-primary-soft px-3 text-meta font-bold whitespace-nowrap text-primary-strong hover:underline sm:min-h-9"
     >
-      {productCtaLabel(product, kind === 'reservation' ? '看同程预约页' : undefined)}
+      {product.isFreeReservation ? '看预约' : '看门票'}
     </button>
   );
 }
@@ -139,7 +146,7 @@ export function ConfirmItemRow({
               )}
             >
               {acked && <Check className="size-3.5" aria-hidden="true" />}
-              {acked ? '发起人已知晓' : '待查'}
+              {acked ? '发起人已看' : '待确认'}
             </span>
             {!acked && onToggleClaim && (
               <button
@@ -283,7 +290,7 @@ export function PreTripConciergeCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-extrabold text-ink">
           <ShieldCheck className="size-4 text-success-ink" aria-hidden="true" />
-          出发准备 · 替你查好
+          出发准备
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
           {onJumpToProducts && productCount > 0 && (
@@ -308,7 +315,7 @@ export function PreTripConciergeCard({
               ) : (
                 <RefreshCw className="size-3.5" aria-hidden="true" />
               )}
-              {recheckState?.busy ? '查路线中…' : '测算车程'}
+              {recheckState?.busy ? '查路线中…' : '查路线'}
             </button>
           )}
           {hasDate && onSaveReminder && (
@@ -343,15 +350,15 @@ export function PreTripConciergeCard({
 
       <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-bold">
         <span className="rounded-full bg-canvas px-2.5 py-1 text-ink-2">
-          地点已对上 {advisor.verifiedStopCount}/{advisor.totalStops} 站
+          已核对 {advisor.verifiedStopCount}/{advisor.totalStops} 站
         </span>
         {advisor.checkedFactStopCount > 0 && (
-          <span className="rounded-full bg-sky-soft px-2.5 py-1 text-sky-ink">有来源事实 {advisor.checkedFactStopCount} 站</span>
+          <span className="rounded-full bg-sky-soft px-2.5 py-1 text-sky-ink">{advisor.checkedFactStopCount} 站有票价或时间出处</span>
         )}
-        {advisor.roadComplete && <span className="rounded-full bg-success-soft px-2.5 py-1 text-success-ink">站间车程已测算</span>}
+        {advisor.roadComplete && <span className="rounded-full bg-success-soft px-2.5 py-1 text-success-ink">路线已查好</span>}
         {hasDate && advisor.closureConflicts.length === 0 && (
           <span className="rounded-full bg-success-soft px-2.5 py-1 text-success-ink" data-testid="pretrip-no-closure">
-            按 {firstSched.dateShort}（{firstSched.weekdayLabel}）排查已有资料无闭馆冲突
+            按 {shortDateText(firstSched.dateShort)}（{firstSched.weekdayLabel}）出发，暂未发现闭馆日
             {advisor.unknownHoursCount > 0 && `（另有 ${advisor.unknownHoursCount} 站开放时间待确认）`}
           </span>
         )}
@@ -423,12 +430,12 @@ export function PreTripConciergeCard({
             <CloudRain className="size-4 shrink-0" aria-hidden="true" />
             <span>
               出行期天气提醒：
-              {rainyTripDays.map(({ sched, forecast }) => `${sched.day}（${sched.dateShort}）预报${forecast.dayweather}`).join('、')}
+              {rainyTripDays.map(({ sched, forecast }) => `${dayText(sched.day)}（${shortDateText(sched.dateShort)}）预报${forecast.dayweather}`).join('、')}
             </span>
           </span>
           {canEdit && onApplyMode && (
             <Button size="sm" variant="dark" onClick={() => onApplyMode('雨天')}>
-              一键换雨天室内顺序
+              雨天重排
             </Button>
           )}
         </div>
@@ -445,13 +452,14 @@ export function PreTripConciergeCard({
               <span className="flex items-start gap-1.5">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
                 <span>
-                  {conflict.isRuleDefault ? '按常见周一闭馆规则提醒' : '闭馆冲突'}：{conflict.day}（{conflict.dateShort} {conflict.weekdayLabel}）「
+                  {conflict.isRuleDefault ? '按常见周一闭馆规则提醒' : '闭馆冲突'}：{dayText(conflict.day)}（{shortDateText(conflict.dateShort)}{' '}
+                  {conflict.weekdayLabel}）「
                   {conflict.stopName}」{conflict.isRuleDefault ? '可能闭馆，请以场馆公告为准' : conflict.reason}
                 </span>
               </span>
               {canEdit && conflict.suggestedDay && onSwapDays && (
                 <Button size="sm" variant="dark" onClick={() => onSwapDays(conflict.day, conflict.suggestedDay)}>
-                  <ArrowLeftRight /> 与 {conflict.suggestedDay} 对调
+                  <ArrowLeftRight /> 对调两天
                 </Button>
               )}
             </div>
@@ -557,19 +565,19 @@ export function RouteConfirmBoard({
     >
       <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-ink sm:min-h-9 sm:text-sm [&::-webkit-details-marker]:hidden">
         <span>
-          {essentialEntries.length > 0 ? '需你本人确认' : '行前参考清单'}
-          <span className="ml-2 font-normal text-muted">{allDone ? '已全部知晓' : `还有 ${openCount} 项`}</span>
+          {essentialEntries.length > 0 ? '出发前要确认的事' : '行前参考清单'}
+          <span className="ml-2 font-normal text-muted">{allDone ? '都看过了' : `还有 ${openCount} 项`}</span>
         </span>
         <span
           data-testid="route-confirm-progress"
           className={cn('num rounded-full px-2.5 py-0.5 text-xs font-bold', allDone ? 'bg-canvas text-ink-2' : 'bg-lemon-soft text-lemon-ink')}
         >
-          已备妥 {doneCount}/{headlinePool.length}
+          已看 {doneCount}/{headlinePool.length} 项
         </span>
       </summary>
       <p className="mt-1 text-meta text-muted">
-        仅统计需提前预约、留意闭馆或核准定位的事项；标过「我知道了」会在单站卡片里收起
-        {canSync ? '，发朋友链接时同行人也能看到进度。' : '。'}
+        先看看哪些地方要预约、哪天闭馆、位置准不准。点过「我知道了」的提醒会在站点卡片里收起。
+        {canSync && '同步后，同行人也能看到进度。'}
       </p>
       {essentialGroups.map((group) => (
         <section key={group.kind} className="mt-2.5">
@@ -617,10 +625,10 @@ export function CompanionConfirmCard({ routebook, enrichedFacts = [], claimedKey
       <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-extrabold text-ink [&::-webkit-details-marker]:hidden">
         <span>同行出发前确认清单</span>
         <span className="num rounded-full bg-sky-soft px-2.5 py-0.5 text-xs font-bold text-sky-ink" data-testid="companion-confirm-progress">
-          发起人已备妥 {doneCount}/{entries.length}
+          发起人已看 {doneCount}/{entries.length} 项
         </span>
       </summary>
-      <p className="mt-1 text-meta text-muted">以下是本趟路线出发前需要留意的预约、门票与营业时间；同行人可点「我来办」认领分工。</p>
+      <p className="mt-1 text-meta text-muted">看看哪些地方要预约、哪天闭馆、位置准不准。愿意帮忙就点「我来办」。</p>
       {groups.map((group) => (
         <section key={group.kind} className="mt-2.5">
           <h4 className="text-meta font-bold text-ink-2">{group.label}</h4>

@@ -1,7 +1,6 @@
 import { NETWORK_ERROR_KEPT_TEXT } from './networkCopy.js';
-// Plain-language copy for account errors. Server messages are already user-facing; these cover
-// network failures and keep wording consistent.
-export const PASSWORD_HINT = '大于 6 位，别用生日或手机号';
+// Show known account and network errors without passing raw server messages to the UI.
+export const PASSWORD_HINT = '至少 8 位，别用生日或手机号。';
 
 /** Loose client-side check; the server normalizes and decides. */
 export function isEmail(value) {
@@ -28,13 +27,13 @@ const COPY = {
   CSRF_REJECTED: '页面停留太久了，刷新一下再试',
   AUTH_BUSY: '登录的人有点多，稍后再试',
   HUMAN_CHECK_INVALID: '安全检查过期了，再点一次',
-  MAIL_UNAVAILABLE: '邮件服务还没开通，暂时发不了验证码。可以先用恢复码',
+  MAIL_UNAVAILABLE: '验证码暂时发不出去。你填的内容还在，稍后再试。',
   MAIL_SEND_FAILED: '验证码没发出去，稍后再试'
 };
 
 export function authErrorCopy(error) {
   if (error?.name === 'AbortError') return '';
   if (error?.code && COPY[error.code]) return COPY[error.code];
-  if (error?.message && error?.status) return error.message;
-  return NETWORK_ERROR_KEPT_TEXT;
+  if (error?.code === 'NETWORK_OFFLINE' || (!error?.status && error?.name === 'TypeError')) return NETWORK_ERROR_KEPT_TEXT;
+  return '这次操作没完成。你填的内容还在，请稍后再试。';
 }

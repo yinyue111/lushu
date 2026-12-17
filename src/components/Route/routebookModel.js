@@ -4,7 +4,7 @@ import { cityCenters, isValidCoordinate } from '../../lib/coordinates';
 import { clickStorageKey, safeWriteJsonStorage } from '../../lib/storage';
 import { getProfile } from '../../lib/profile';
 import { isExternalSearchEntry, isTicketProduct, isTongchengProduct } from '../../lib/products';
-import { PUBLIC_TRUST_SAMPLE_THRESHOLD, formatVerifiedDate, getRouteTrustPresentation } from '../../lib/trust';
+import { PUBLIC_TRUST_SAMPLE_THRESHOLD, formatVerifiedDate, getRouteTrustBadgeState, getRouteTrustPresentation } from '../../lib/trust';
 import { coordinateVerificationLevel, routeEvidenceScore } from '../../lib/trustSignals';
 import { sumStopCosts } from '../../lib/cost';
 
@@ -84,16 +84,14 @@ function isSearchLink(item) {
 }
 
 export function productLinkLabel(item) {
-  if (isSearchLink(item)) return item.provider ? `${item.provider} · 外部搜索入口` : '外部搜索入口';
+  if (isSearchLink(item)) return item.provider ? `${item.provider}搜索` : '去搜索';
   if (isTongchengProduct(item)) return TONGCHENG_LABELS[productCategoryKind(item)][0];
-  if (item.deepLinkStatus === 'verified') return item.provider ? `${item.provider} · 直达链接` : '直达链接';
-  if (item.deepLinkStatus === 'ready') return item.provider || '直达链接';
-  return item.provider || '外部服务';
+  return item.provider || '预订入口';
 }
 
 export function productCtaLabel(item, reservationLabel = '去同程看预约') {
   if (!item.url) return '暂无链接';
-  if (isSearchLink(item)) return '去外部搜索';
+  if (isSearchLink(item)) return '去搜一搜';
   if (isTongchengProduct(item)) return item.isFreeReservation ? reservationLabel : TONGCHENG_LABELS[productCategoryKind(item)][1];
   return '查看详情';
 }
@@ -118,11 +116,18 @@ export function safeReadClicks() {
   }
 }
 
+export function shareTrustText(routebook) {
+  const trust = getRouteTrustBadgeState(routebook);
+  if (trust.verified) return `可信分 ${trust.score} · 来自到场打卡和资料核对`;
+  return trust.tone === 'trial' ? trust.text : '暂无评分';
+}
+
 export function buildTrustMetrics(routebook) {
   const trust = getRouteTrustPresentation(routebook);
   const feedback = routebook.feedbackSummary ?? {};
+  const unit = routebook.trustMeta?.sampleCount == null && feedback.validArrivalCount != null ? '次' : '人';
   return [
-    { label: '有效到达', value: trust.sampleCount ? `${trust.sampleCount} 次` : '待核对' },
+    { label: '到场打卡', value: trust.sampleCount ? `${trust.sampleCount} ${unit}` : '待核对' },
     { label: '完成率', value: trust.sampleCount ? `${Math.round(Number(feedback.completionRate) || 0)}%` : '待核对' },
     { label: '踩坑反馈', value: trust.sampleCount ? `${Math.round(Number(feedback.pitfallRate) || 0)}%` : '待核对' },
     { label: '最近核对', value: formatVerifiedDate(trust.latestVerifiedAt) }
@@ -147,7 +152,7 @@ export function buildRouteTrustState(trust, isTrustedCity) {
       label: trust.label,
       shortLabel: '真实打卡核对',
       value: trust.scoreText,
-      note: `${trust.sampleCount} 个人有效打卡`
+      note: `${trust.sampleCount} 人到场打卡`
     };
   }
   return {
@@ -156,7 +161,7 @@ export function buildRouteTrustState(trust, isTrustedCity) {
     label: trust.label,
     shortLabel: '资料核对',
     value: '待核对',
-    note: `已有 ${Math.min(trust.sampleCount, PUBLIC_TRUST_SAMPLE_THRESHOLD)}/${PUBLIC_TRUST_SAMPLE_THRESHOLD} 个人有效打卡，够数后再打分。`
+    note: `暂无评分 · 满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人到场打卡后显示`
   };
 }
 

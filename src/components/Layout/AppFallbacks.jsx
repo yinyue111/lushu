@@ -155,14 +155,14 @@ export function TripReminderBanner({ reminder, onOpen, onDismiss }) {
       icon={CalendarClock}
       role="status"
       tone="border-primary/25 bg-primary-soft text-ink"
-      title={`${reminder.city || ''}${reminder.title || '路书'} 今天出行`}
-      text="进入行中模式，按站点导航，到了记一下。"
+      title={`${reminder.title || reminder.city || '路书'} · 出行提醒`}
+      text="按路线导航，到了还可以打卡。"
     >
       <Button size="sm" variant="primary" onClick={onOpen}>
-        进入行中
+        开始出行
       </Button>
       <Button size="sm" variant="ghost" onClick={onDismiss}>
-        稍后
+        关闭提醒
       </Button>
     </Banner>
   );

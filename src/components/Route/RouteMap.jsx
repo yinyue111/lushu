@@ -9,6 +9,16 @@ import { stopKey } from './routebookModel';
 const EMPTY_LEGS = [];
 const CLUSTER_OFFSETS = [-16, 16, -32, 32];
 
+function roadTooltip(road) {
+  if (!road) return '直线示意：实际距离和时间还没查';
+  const label = roadLegLabel(road);
+  const date = new Date(road.queriedAt || '');
+  if (Number.isNaN(date.getTime())) return label;
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${label} · ${date.getMonth() + 1} 月 ${date.getDate()} 日 ${hours}:${minutes} 查询`;
+}
+
 /**
  * Direction-B route map. The active day is a thick white-outlined gradient ribbon
  * with numbered pins (photo bubbles only when the stop carries a real photo);
@@ -98,7 +108,7 @@ export default function RouteMap({ city, days, activeDay, selectedId, onSelect, 
           lineCap: 'round',
           lineJoin: 'round'
         })
-          .bindTooltip(escapeHtml(road ? `${roadLegLabel(road)} · ${road.provider} · ${road.queriedAt}` : '直线示意：实际距离和时间还没查'))
+          .bindTooltip(escapeHtml(roadTooltip(road)))
           .addTo(group);
       }
       if (!isActive) {

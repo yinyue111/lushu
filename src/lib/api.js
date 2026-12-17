@@ -21,7 +21,7 @@ async function readApiResponse(response) {
   // Service Worker 离线兜底返回的是旧缓存，不代表云端现状。
   if (response.ok && response.headers?.get?.('x-lushu-offline-cache') === '1') data.offlineCache = true;
   if (!response.ok) {
-    const error = /** @type {Error & Record<string, any>} */ (new Error(data.error ?? `HTTP ${response.status}`));
+    const error = /** @type {Error & Record<string, any>} */ (new Error(data.error ?? '这次操作没完成，请稍后再试。'));
     error.status = response.status;
     error.code = data.code;
     error.requestId = requestId;

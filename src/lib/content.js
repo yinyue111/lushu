@@ -8,7 +8,7 @@ export const cityStories = {
     city: '杭州',
     kicker: '西湖、寺院、茶山与夜游',
     headline: '把收藏夹里的杭州周末，排成一条真的能走完的路',
-    summary: '适合第一次来杭州的朋友、情侣和轻松 Citywalk 用户。核心判断是少绕路、避开高峰、把茶歇和夜景留到体力最合适的时间。',
+    summary: '第一次来杭州，可以从西湖开始逛。上午沿湖走走，下午找家茶馆歇歇，傍晚再去看夜景。',
     seasonNotes: [{ months: [6, 7], text: '梅雨季优先室内茶馆与湖滨短线' }],
     image: localImage('/assets/hangzhou-west-lake.webp'),
     palette: 'warm'
@@ -17,7 +17,7 @@ export const cityStories = {
     city: '上海',
     kicker: '街区漫游、展览、咖啡与夜景',
     headline: '从武康路走到安福路，不再被同款攻略带着绕圈',
-    summary: '适合半日到一日的街区漫游。把拍照、咖啡、展览和晚餐放在同一条动线上，减少来回折返。',
+    summary: '沿着街区慢慢逛，拍照、喝咖啡、看展都不用来回跑。',
     seasonNotes: [{ months: [7, 8], text: '暴晒天气建议午后进展馆' }],
     image: localImage('/assets/shanghai-street.webp'),
     palette: 'urban'
@@ -26,7 +26,7 @@ export const cityStories = {
     city: '苏州',
     kicker: '园林、平江路、评弹与夜游',
     headline: '园林不赶场，平江路不踩点，晚上还能顺路看水巷',
-    summary: '适合周末轻旅行和亲子慢游。重点核对门票、闭园时间、排队和晚间回酒店动线。',
+    summary: '上午逛园林，下午走平江路，想听评弹可以提前看看场次。',
     seasonNotes: [{ months: [7, 8], text: '暑期建议上午园林、傍晚水巷' }],
     image: localImage('/assets/suzhou-garden.webp'),
     palette: 'garden'
@@ -35,7 +35,7 @@ export const cityStories = {
     city: '南京',
     kicker: '钟山、秦淮河、博物院与老城南漫游',
     headline: '把博物院、梧桐大道和老门东排顺，不再跨城来回折返',
-    summary: '适合两日人文漫游。重点提前核对南京博物院等热门场馆预约放票与周一闭馆时间。',
+    summary: '钟山、秦淮河和老门东都很值得慢慢逛；想去南京博物院，记得提前看放票时间和闭馆日。',
     seasonNotes: [{ months: [10, 11], text: '秋日梧桐季建议早间进钟山片区' }],
     image: localImage('/assets/old-street.webp'),
     palette: 'warm'
@@ -50,7 +50,7 @@ export const curatedRoutes = [
     subtitle: '2 天 1 晚 · 松弛但不空 · 情侣/朋友',
     tags: ['少绕路', '拍照', '茶歇'],
     image: localImage('/assets/hangzhou-tea.webp'),
-    summary: '上午把西湖核心段走完，中午避开湖边人流，下午进寺院和茶山，夜晚回到湖滨。',
+    summary: '第一天先去西湖边的柳浪闻莺，再逛南宋御街，下午走北山街日落线。第二天去法喜寺，在龙井茶园喝杯茶，再到茅家埠散步。',
     stops: [
       {
         day: 'Day 1',
@@ -135,11 +135,11 @@ export const curatedRoutes = [
   {
     id: 'shanghai-wukang-anfu',
     city: '上海',
-    title: '武康路到安福路半日 Citywalk',
+    title: '武康路、安福路一日漫步',
     subtitle: '1 日 · 少走路 · 拍照/咖啡/展览',
     tags: ['街区', '咖啡', '展览'],
     image: localImage('/assets/shanghai-street.webp'),
-    summary: '从武康路低强度进入街区，午后把咖啡和小展馆串起来，傍晚转向安福路晚餐。',
+    summary: '上午逛武康路，中午到安福路吃饭、喝咖啡。下午想看展，可以去上海展览中心。',
     stops: [
       {
         day: 'Day 1',
@@ -249,7 +249,7 @@ export const curatedRoutes = [
         stay: '150 分钟',
         cost: '免费',
         verify: '周一闭馆，需提前在官方公众号预约',
-        risk: '节假日名额紧张，建议提前放票日锁定',
+        risk: '节假日名额紧张，记得提前看放票时间',
         score: 89,
         lat: 32.0405,
         lng: 118.8244
@@ -384,10 +384,10 @@ export function curatedRouteToRoutebook(route) {
     })),
     assets: route.tags.map((tag) => ({ label: tag, type: '主题', confidence: 82 })),
     validations: [
-      { id: 'verification', label: '实地核对', state: '待打卡', detail: '这是编辑样板，尚无足够有效 GPS 到达样本，执行后会根据真实反馈更新。' },
-      { id: 'walk', label: '步行强度', state: '待复核', detail: '站点按相邻片区编排，实际步行与交通时间需按出行日地图复核。' },
-      { id: 'budget', label: '预算风险', state: '可控', detail: '餐饮和体验点保留价格区间，现场消费需二次确认。' },
-      { id: 'crowd', label: '拥挤风险', state: '需错峰', detail: '热门 POI 建议上午或傍晚执行。' }
+      { id: 'verification', label: '实地核对', state: '待打卡', detail: '这条路线由编辑推荐，打卡确认到达的人还不够，暂时没有可信分。' },
+      { id: 'walk', label: '步行强度', state: '待复核', detail: '站点尽量按相邻片区排好，实际步行和乘车时间出发前以地图为准。' },
+      { id: 'budget', label: '预算风险', state: '可控', detail: '餐饮和体验只标大致价格区间，实际消费以现场为准。' },
+      { id: 'crowd', label: '拥挤风险', state: '需错峰', detail: '热门景点尽量安排在上午或傍晚，避开人多的时候。' }
     ],
     metrics: [
       { label: '真实打卡', value: '待核对' },

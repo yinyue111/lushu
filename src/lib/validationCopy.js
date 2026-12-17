@@ -50,7 +50,7 @@ const FALLBACK_BY_ID = {
   },
   'edit-tempo': (state, tone) => {
     if (tone === 'ok') return '单日站点数量与停留时长安排在合理范围内。';
-    if (state === '时间冲突') return '站点时间段有重叠或倒挂，建议调整先后顺序或出发时间。';
+    if (state === '时间冲突') return '有几站的时间对不上，试试调整顺序或出发时间。';
     return '当天停留和赶路加起来偏紧，建议删减一站或放宽时间。';
   },
   'edit-detour': (_state, tone) => {
@@ -65,7 +65,7 @@ const FALLBACK_BY_ID = {
   'edit-transport-estimate': (_state, tone) => {
     if (tone === 'sky') return '无需额外估算站间转场耗时。';
     if (tone === 'ok') return '站间转场耗时已按所选出行方式估算。';
-    return '站间转场耗时为粗略估算，出发前请以实时导航为准。';
+    return '路上要花多久，目前只有大致估计。出发前再看看实时导航。';
   },
   'edit-hours': (state, tone) => {
     if (tone === 'ok') return '到访时间与已知开放时段没有明显冲突。';

@@ -234,10 +234,10 @@ test('buildXiaohongshuNote normalizes bare numeric queue and cost units across g
   const latestByStop = new Map([['s1', { worth: '值得', crowd: '适中', queue: '15', cost: '85', comment: '小吃很多' }]]);
 
   const guide = buildXiaohongshuNote(rb, stops, latestByStop, 'guide');
-  assert.ok(guide.fullText.includes('排15 分钟｜85 元'), `expected normalized units in guide note, got:\n${guide.fullText}`);
+  assert.ok(guide.fullText.includes('排了 15 分钟｜85 元'), `expected normalized units in guide note, got:\n${guide.fullText}`);
 
   const vibe = buildXiaohongshuNote(rb, stops, latestByStop, 'vibe');
-  assert.ok(vibe.fullText.includes('排队约15 分钟 · 花费 85 元'), `expected normalized units in vibe note, got:\n${vibe.fullText}`);
+  assert.ok(vibe.fullText.includes('排队约 15 分钟 · 花费 85 元'), `expected normalized units in vibe note, got:\n${vibe.fullText}`);
 });
 
 test('all 4 trusted cities resolve Tongcheng Travel (ly.com) product cards at route bottom and POI detail drawer', () => {
@@ -272,7 +272,7 @@ test('all 4 trusted cities resolve Tongcheng Travel (ly.com) product cards at ro
     assert.match(item.url, /^https:\/\/(?:www|m)\.ly\.com\//, `expected ly.com URL, got ${item.url}`);
     assert.match(item.provider, /同程旅行/);
     assert.equal(isTongchengProduct(item), true);
-    assert.equal(item.price, '价格与余量以落地页为准');
+    assert.equal(item.price, '价格和余量以同程页面为准');
     assert.equal(item.linkType, 'deep-link');
     assert.equal(item.deepLinkStatus, 'ready');
     assert.ok(['city', 'area', 'poi'].includes(item.matchScope));
@@ -302,13 +302,13 @@ test('all 4 trusted cities resolve Tongcheng Travel (ly.com) product cards at ro
     const [card] = productsForPoiDetail(normalized, stop, city);
     assert.equal(card.id, ids[index]);
     assert.equal(card.matchLevel, 'route-poi');
-    assert.equal(card.matchReason, '对应当前景点');
+    assert.equal(card.matchReason, '与这站相关');
     const [first] = productsForRoutebook(normalized, { city, stops: [stop] });
     assert.equal(first.id, ids[index]);
     assert.equal(first.matchedStopName, name);
     assert.equal(first.matchedStopId, 's1');
     assert.equal(first.matchedDay, 'Day 1');
-    assert.equal(first.matchReason, `对应第 1 天 · ${name}`);
+    assert.equal(first.matchReason, `与第 1 天的「${name}」相关`);
   }
   for (const [city, name, area, index] of /** @type {const} */ ([
     ['杭州', '法喜寺', '西湖西南', 1],

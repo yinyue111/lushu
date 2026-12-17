@@ -2,14 +2,15 @@ import { trackEvent } from '../../lib/betaTelemetry.js';
 import { useState } from 'react';
 import { BadgeCheck, ExternalLink } from 'lucide-react';
 import { factPresentation } from '../../lib/factPresentation.js';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 
 /** Truthful basis line: operator-verified values have a single source; automatic ones say how many agreed. */
 export function claimBasisText(claim) {
   const n = claim?.sources?.length ?? 0;
-  if (claim?.method === 'ops-verified')
-    return `${claim?.reported ? '上次' : ''}人工核实：运营人员按${n > 1 ? ` ${n} 个` : ''}来源核对过。以现场和官方公告为准。`;
-  if (n >= 2) return `${n} 个来源说法一致才会显示。以现场和官方公告为准。`;
-  return '只找到 1 个来源，出发前最好再看一眼。以现场和官方公告为准。';
+  if (claim?.method === 'ops-verified') return `${claim?.reported ? '上次已' : '已'}人工核实，具体以现场和官方公告为准。`;
+  if (n >= 2) return `${n} 个来源的说法一致，具体以现场和官方公告为准。`;
+  if (n === 1) return '目前只查到 1 个来源，出发前请再确认。';
+  return '暂时没查到可靠信息，出发前请再确认。';
 }
 
 /**
@@ -32,7 +33,6 @@ function EnrichedFact({ claim, onReport }) {
   // idle → writing (note box open) → sending → sent (receipt shown)
   const [state, setState] = useState('idle');
   const [note, setNote] = useState('');
-  const [receipt, setReceipt] = useState('');
   const [error, setError] = useState('');
   const view = factPresentation(claim);
   return (
@@ -58,7 +58,7 @@ function EnrichedFact({ claim, onReport }) {
         <div className="mt-1 ml-5 rounded-card bg-canvas p-2.5">
           <ConditionQuotes conditions={claim.conditions} />
           <ul className="flex list-none flex-col gap-1 p-0">
-            {claim.sources.map((source) => (
+            {(claim.sources ?? []).map((source) => (
               <li key={source.url}>
                 <a
                   className="inline-flex items-center gap-1 text-sky-ink underline underline-offset-2 [overflow-wrap:anywhere]"
@@ -74,19 +74,17 @@ function EnrichedFact({ claim, onReport }) {
             ))}
           </ul>
           <p className="mt-1.5 text-muted">{claimBasisText(claim)}</p>
-          {claim.reported && state !== 'sent' && (
-            <p className="mt-1.5 font-semibold text-warn-ink">已有人反馈这条可能不对，正在等运营复核。复核前先保留原值供参考。</p>
-          )}
+          {claim.reported && state !== 'sent' && <p className="mt-1.5 font-semibold text-warn-ink">有人反馈这条信息可能不准，核对前请谨慎参考。</p>}
           {state === 'sent' && (
             <p role="status" className="mt-1.5 font-semibold text-success-ink">
-              已收到你的反馈{receipt ? `（回执号 ${receipt.slice(0, 8)}）` : ''}。复核前这条会标着「已反馈待复核」继续显示。
+              已收到你的反馈。这条信息已标为「已反馈待复核」。
             </p>
           )}
           {onReport &&
             !claim.reported &&
             (state === 'idle' ? (
               <button type="button" className="mt-1.5 text-danger underline underline-offset-2" onClick={() => setState('writing')}>
-                这条不对，报告有误
+                反馈有误
               </button>
             ) : state !== 'sent' ? (
               <form
@@ -96,12 +94,11 @@ function EnrichedFact({ claim, onReport }) {
                   setState('sending');
                   setError('');
                   try {
-                    const response = await onReport(claim, note.trim());
-                    setReceipt(String(response?.receiptId ?? ''));
+                    await onReport(claim, note.trim());
                     setState('sent');
                     trackEvent('fact_report', claim.field);
-                  } catch {
-                    setError('没提交成功，请稍后再试。');
+                  } catch (error) {
+                    setError(isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '没提交成功。你填的内容还在，请稍后再试。');
                     setState('writing');
                   }
                 }}

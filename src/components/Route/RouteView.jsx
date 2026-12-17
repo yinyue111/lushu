@@ -8,6 +8,8 @@ import { PreTripConciergeCard, useConfirmAcks } from './ConfirmChecklist';
 import { collectRouteConfirmEntries } from '../../lib/confirmChecklist';
 import { summarizeCompanionResponses } from '../../lib/companionFeedback';
 import { getProfile } from '../../lib/profile';
+import { generationModeLabel } from '../../lib/generationModes.js';
+import { NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { getStoredFavorites } from '../../lib/storage';
 import { productsForRoutebook, useProductCards } from '../../lib/products';
 import { getRouteTrustPresentation, getStopTrustBadge } from '../../lib/trust';
@@ -288,7 +290,7 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
     (stop) => {
       if (!stop) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setShareState('需要网络：联网后才能打开高德地图');
+        setShareState(NETWORK_ERROR_TEXT);
         return;
       }
       if (!isNavigableCoordinate(stop)) {
@@ -356,13 +358,15 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
   const customize = () => onCustomize(routebook);
   const regenerate = onRegenerate ? () => onRegenerate(routebook) : customize;
   const openShare = () => setShowShare(true);
+  const requested = generationModeLabel(routebook.provider?.fellBackFrom);
+  const actual = generationModeLabel(routebook.provider?.mode);
 
   return (
     <div className="min-h-dvh bg-white pb-[calc(84px+env(safe-area-inset-bottom))] text-ink lg:pb-0">
       <OfflineBanner routebook={routebook} />
       {routebook?.provider?.fellBackFrom && (
         <p role="note" className="bg-sky-soft px-4 py-2 text-center text-sm text-sky-ink">
-          本次由备用模型生成：所选的「{routebook.provider.fellBackFrom === 'deep' ? '细品' : '轻快'}」模型当时不可用。
+          {requested && actual ? `「${requested}」暂时用不了，这次自动换了「${actual}」帮你排路线。` : '原来的模式暂时用不了，这次自动换了其他模式帮你排路线。'}
         </p>
       )}
       {canEdit && cityPrompt && (
@@ -539,7 +543,7 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
                           active ? 'bg-ink text-white' : 'bg-canvas text-ink-2'
                         )}
                       >
-                        第{entry.number}天
+                        第 {entry.number} 天
                       </button>
                     );
                   })}

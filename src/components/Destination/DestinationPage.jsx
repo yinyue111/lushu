@@ -47,16 +47,16 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
     if (!validCity || !openForGeneration) return undefined;
     const ctrl = new AbortController();
     const requestId = ++requestSequence.current;
-    setServerState({ city, books: [], error: '' });
+    setServerState({ city: '', books: [], error: '' });
     getRoutebooksByCity(city, 40, ctrl.signal)
       .then((data) => {
         if (!ctrl.signal.aborted && requestSequence.current === requestId) {
           setServerState({ city, books: data.routebooks ?? [], error: '' });
         }
       })
-      .catch((err) => {
+      .catch(() => {
         if (!ctrl.signal.aborted && requestSequence.current === requestId) {
-          setServerState({ city, books: [], error: err.message });
+          setServerState({ city, books: [], error: '公开路线暂时没加载出来，请稍后再试。' });
         }
       });
     return () => ctrl.abort();
@@ -90,7 +90,7 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
   const serverBooks = serverState.city === city ? serverState.books : [];
   const error = serverState.city === city ? serverState.error : '';
   const story = getCityStory(city);
-  const generate = () => onNewBook({ city, initialStep: 2, guide: `想去${city}，请生成适合我的可信路书。` });
+  const generate = () => onNewBook({ city, initialStep: 2, guide: `想去${city}玩，尽量少绕路。` });
 
   return (
     <div className="page-enter pb-16">
@@ -116,7 +116,7 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
               <>
                 <div className="mt-4 flex flex-wrap gap-2 text-meta font-semibold">
                   <HeroFact icon={ShieldCheck}>{trustedCities.includes(city) ? '核心地点与定位已核对' : '支持粘贴攻略生成草稿'}</HeroFact>
-                  <HeroFact icon={Camera}>真实评价仅采信到场打卡</HeroFact>
+                  <HeroFact icon={Camera}>满 3 人有效到场打卡才显示可信分</HeroFact>
                   <HeroFact icon={Route}>
                     {serverBooks.length ? `公开路线 ${serverBooks.length} 条 · ` : ''}精选路线 {curated.length} 条
                   </HeroFact>
@@ -158,7 +158,8 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
           <>
             {error && (
               <p role="status" className="mb-4 rounded-tile bg-lemon-soft px-4 py-3 text-sm font-semibold text-lemon-ink">
-                用户路线暂时读不到，先看编辑精选。（{error}）
+                {error}
+                {curated.length > 0 && '可以先看看精选路线。'}
               </p>
             )}
 
@@ -166,7 +167,7 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
               <SectionHeading
                 id="dest-routes"
                 kicker={`${city} · 推荐路线`}
-                title="编辑精选 + 用户保存路线"
+                title="精选和公开路线"
                 action={
                   <Button size="sm" variant="outline" onClick={() => onNewBook({ city })}>
                     <Plus /> 新建路书
@@ -206,11 +207,15 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
                       key={book.publicId ?? `${book.title}-${idx}`}
                       routebook={book}
                       layout={curated.length + serverBooks.length === 1 ? 'feature' : 'tall'}
-                      meta={`${book.stops?.length ?? 0} 站 · 用户保存`}
+                      meta={`${book.stops?.length ?? 0} 站 · 公开路线`}
                       onOpen={() => onOpenBook(book)}
                     />
                   ))}
                 </div>
+              ) : error ? null : serverState.city !== city ? (
+                <p role="status" className="text-sm text-muted">
+                  正在加载公开路线…
+                </p>
               ) : (
                 <div className="rounded-panel border border-dashed border-line-strong bg-white p-6 text-center lg:p-10">
                   <EmptyArt
@@ -221,15 +226,11 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
                       </span>
                     }
                   />
-                  <h3 className="mt-4 text-xl font-extrabold">{city} 还没有公开精选路线</h3>
-                  <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted">
-                    这座城市还没人走过。粘贴小红书、抖音或公开网页的攻略链接，先生成你的路书；你出发打卡后，路线会更可信。
+                  <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-muted">
+                    <strong className="mb-2 block text-xl font-extrabold text-ink">{city}还没有公开路线</strong>
+                    贴一篇攻略，先排一条自己的路线吧。
                   </p>
-                  <Button
-                    className="mt-5"
-                    variant="primary"
-                    onClick={() => onNewBook({ city, initialStep: 1, guide: `想去${city}，请基于我后续粘贴的攻略生成可信路书。` })}
-                  >
+                  <Button className="mt-5" variant="primary" onClick={() => onNewBook({ city, initialStep: 1, guide: '' })}>
                     <Sparkles /> 导入攻略生成{city}路书
                   </Button>
                   {onOpenDestination && (
@@ -252,7 +253,7 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
 
             {photos.length > 0 && (
               <section aria-labelledby="dest-photos" className="mt-12">
-                <SectionHeading id="dest-photos" kicker="目的地图集" title="和地点对得上的灵感图" />
+                <SectionHeading id="dest-photos" kicker="目的地图集" title="看看当地风景" />
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
                   {photos.map((photo) => (
                     <figure key={`${photo.poi}-${photo.title}`} className="group relative isolate aspect-[4/3] overflow-hidden rounded-card bg-canvas">

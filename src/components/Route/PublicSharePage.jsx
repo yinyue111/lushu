@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, BookmarkPlus, Check, Copy, Map as MapIcon, MapPin, Play, Plus, RefreshCw, Sparkles, UserRound, Wallet } from 'lucide-react';
 import { getShareRoutebook, recordExposure, saveCompanionFeedback } from '../../lib/api';
 import { getProfile } from '../../lib/profile';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
+import { shareTrustText } from './routebookModel';
 import { formatStayText, routeMetaText } from '../../lib/routeMeta.js';
 import { getRouteTrustBadgeState, getStopTrustState, maskTrustMetrics, isOperatorMetric } from '../../lib/trust';
 import { Button } from '../ui/button';
@@ -27,11 +29,12 @@ const PoiDetail = lazy(() => import('./PoiDetail'));
 const RouteMap = lazy(() => import('./RouteMap'));
 
 // V-U10: say what probably happened and offer a next step instead of a dead end.
-const SHARE_GONE_TEXT = '可能是对方停用了链接。可以让 TA 重新发一次，或者自己排一条。';
+const SHARE_GONE_TEXT = '对方可能停用了链接。可以请对方再发一次，或者自己排一条。';
 function shareLoadErrorText(error) {
   const status = Number(error?.status) || 0;
-  if (!status || status === 404 || status === 410) return error?.code === 'NETWORK_OFFLINE' ? error.message : SHARE_GONE_TEXT;
-  return error?.message || SHARE_GONE_TEXT;
+  if (isNetworkFailure(error)) return NETWORK_ERROR_TEXT;
+  if (status === 404 || status === 410) return SHARE_GONE_TEXT;
+  return '暂时没能打开路书，请稍后再试。';
 }
 
 /** @param {Record<string, any>} props */
@@ -114,7 +117,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
       <div className="grid min-h-[60vh] place-items-center px-4" role="status">
         <div className="flex flex-col items-center gap-3 text-muted">
           <Sparkles className="size-7 animate-pulse text-primary" aria-hidden="true" />
-          <p className="text-sm font-semibold">正在读取分享的路书...</p>
+          <p className="text-sm font-semibold">正在打开路书…</p>
         </div>
       </div>
     );
@@ -308,10 +311,10 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
       if (!navigator.clipboard?.writeText) throw new Error('当前浏览器不支持自动复制');
       await navigator.clipboard.writeText(buildShareText(routebook));
       setActionState((current) => ({ ...current, message: '路线摘要已复制。', isError: false }));
-    } catch (error) {
+    } catch {
       setActionState((current) => ({
         ...current,
-        message: `${error.message || '浏览器未允许复制'}，请检查浏览器剪贴板权限。`,
+        message: '没能复制摘要，请检查浏览器的剪贴板权限再试。',
         isError: true
       }));
     }
@@ -323,11 +326,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
     setActionState((current) => ({ ...current, pending: 'save', message: '', isError: false }));
     try {
       const result = await onSave(routebook, { surface: 'public-share-save' });
-      const syncNote = result.synced
-        ? result.attributionSynced === false
-          ? '已保存到我的路书（来源记录稍后同步）。'
-          : '已保存到我的路书。'
-        : '已存在这台设备上，云端这次没同步上。';
+      const syncNote = result.synced ? '已保存到我的路书' : '已保存在这台设备上，暂时没能同步。';
       setActionState({
         pending: '',
         message: syncNote,
@@ -336,7 +335,13 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
         synced: result.synced
       });
     } catch (error) {
-      setActionState({ pending: '', message: error.message, isError: true, savedDraft: null, synced: false });
+      setActionState({
+        pending: '',
+        message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '路书没保存成功。请先别关掉这个页面，再试一次。',
+        isError: true,
+        savedDraft: null,
+        synced: false
+      });
     }
   }
 
@@ -351,7 +356,12 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
         synced: actionState.synced
       });
     } catch (error) {
-      setActionState((current) => ({ ...current, pending: '', message: error.message, isError: true }));
+      setActionState((current) => ({
+        ...current,
+        pending: '',
+        message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时没法开始出行。路书还在，请稍后再试。',
+        isError: true
+      }));
     }
   }
 
@@ -446,16 +456,16 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
               data-testid="companion-identity-bar"
               className="mb-3 rounded-card border border-line bg-white px-3.5 py-3 text-sm shadow-card"
               role="region"
-              aria-label="同行身份认领"
+              aria-label="同行称呼"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="flex flex-wrap items-center gap-2 font-bold text-ink">
-                  <span>同行认个名（免注册）：</span>
+                  <span>怎么称呼你？不用注册。</span>
                   <input
                     data-testid="companion-nickname-input"
                     value={companionState.nickname || ''}
                     onChange={(e) => updateCompanionNickname(e.target.value)}
-                    placeholder="填你的称呼，如 小林"
+                    placeholder="比如小林"
                     aria-label="你的同行称呼"
                     className="h-9 w-44 rounded-full border border-line-strong bg-canvas px-3 text-sm font-semibold text-ink focus:border-ink focus:bg-white focus:outline-none"
                   />
@@ -463,8 +473,8 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
                 {companionSyncNote && <span className="text-xs font-semibold text-success-ink">{companionSyncNote}</span>}
               </div>
               <p className="mt-1.5 text-xs text-muted">
-                填个称呼再点下方「想去 / 先不去」或「我来办」，发起人在路书里能直接看到并一键调整，出行记账也能直接选人。
-                {companionGroup && companionGroup.memberCount > 0 && ` 当前已表态：${companionGroup.memberNames.join('、')}`}
+                填个称呼，选出你想去的地方。愿意帮忙预约，就点「我来办」。同步后，发起人能看到你的选择。
+                {companionGroup && companionGroup.memberCount > 0 && <span className="block">同行人：{companionGroup.memberNames.join('、')}</span>}
               </p>
             </div>
           )}
@@ -485,7 +495,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
               <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 font-extrabold text-ink [&::-webkit-details-marker]:hidden">
                 <span className="inline-flex items-center gap-1.5">
                   <Wallet className="size-4 text-primary" aria-hidden="true" />
-                  同行共同 AA 账本（免注册共记）
+                  同行 AA 账本
                 </span>
                 <span className="num rounded-full bg-canvas px-2.5 py-0.5 text-xs font-bold text-ink-2">
                   {sharedAaResult && sharedAaResult.totalCents > 0
@@ -493,9 +503,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
                     : '点此记一笔共同开销'}
                 </span>
               </summary>
-              <p className="mt-1 text-xs text-muted">
-                先在上方填好你的称呼，垫付打车、门票或聚餐后随手记一笔，发起人与所有同行伙伴打开此链接都能看到实时结算单。
-              </p>
+              <p className="mt-1 text-xs text-muted">不用注册。谁垫了车费、门票或饭钱，就记一笔。同步后，拿到朋友链接的人都能看到明细和结算单。</p>
               <form className="mt-2.5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem_auto]" onSubmit={submitCompanionExpense}>
                 <label className="sr-only" htmlFor="comp-aa-title">
                   共同开销事项
@@ -591,10 +599,10 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
               data-testid="companion-feedback-bar"
               className="mb-4 rounded-card border border-line bg-sky-soft/60 px-4 py-3 text-sm"
               role="region"
-              aria-label="我的同行表态汇总"
+              aria-label="你的选择和分工"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="font-extrabold text-ink">已记下你的同行表态与分工</strong>
+                <strong className="font-extrabold text-ink">你的选择和分工</strong>
                 <Button size="sm" variant="dark" onClick={copyCompanionFeedback} data-testid="copy-companion-feedback-btn">
                   <Copy /> 复制意见发群里
                 </Button>
@@ -650,7 +658,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
                           pressed ? 'bg-ink text-white' : 'bg-canvas text-ink-2'
                         )}
                       >
-                        第{entry.number}天
+                        第 {entry.number} 天
                       </button>
                     );
                   })}
@@ -831,7 +839,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
               {pendingMetrics.length > 0 && (
                 <p className="mt-2.5 text-meta leading-relaxed text-muted">
                   <span className="mr-1.5 inline-block size-1.5 rounded-full bg-warn align-middle" aria-hidden="true" />
-                  {filledMetrics.length ? '其余数据要等有人走过并打卡后显示。' : '还没人照着走过。走过的人打卡后，这里会显示真实评分。'}
+                  {trustState.tone === 'prediction' ? '暂无评分 · 满 3 人到场打卡后显示' : '部分信息还在等游客反馈。'}
                 </p>
               )}
             </section>
@@ -962,11 +970,11 @@ function buildShareText(routebook) {
   const stops = routebook.stops ?? [];
   return [
     `${routebook.title}`,
-    `${getRouteTrustBadgeState(routebook).compactText}｜${routebook.city}`,
+    `${shareTrustText(routebook)}｜${routebook.city}`,
     routebook.summary,
     '',
     ...stops.slice(0, 10).map((stop, index) => `${index + 1}. ${stop.time} ${stop.name}｜${formatStayText(stop.stay)}｜${stop.cost}`),
     '',
-    '由可信路书 AI 生成；有人打卡后会更新可信度。'
+    '由可信路书 AI 生成，出发前请核对营业时间。'
   ].join('\n');
 }

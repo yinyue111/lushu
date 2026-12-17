@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trackFunnel } from '../../lib/betaTelemetry.js';
+import { isNetworkFailure, NETWORK_ERROR_KEPT_TEXT } from '../../lib/networkCopy.js';
 import { ArrowLeft, ArrowRight, Loader2, Sparkles } from 'lucide-react';
 import { analyzeGuideImages, checkHealth, getApiToken, getCities, importGuide, saveProfile, setApiToken, startGenerationJob } from '../../lib/api';
 import {
@@ -55,6 +56,9 @@ const themes = ['Citywalk', '美食拍照', '寺院茶山', '展览咖啡', '园
 const builderStepLabels = ['选择目的地', '导入攻略与收藏', '设置旅行偏好', '生成路书'];
 const BUILDER_DRAFT_PREFIX = 'trusted-routebook:builder-draft:v1';
 const MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024;
+const LOGIN_TO_CONTINUE = '你填的内容都还在，登录后就能继续。';
+const OCR_FAILURE_TEXT = '没能识别这张截图。原来填的内容还在，可以换张截图，或直接填写地点。';
+const OCR_TEXT_ONLY = '读到了截图里的文字，没找到具体地点。可以直接填写地点。';
 
 /** @param {Record<string, any>} props */
 export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, onOpenBook = undefined, onProfileChanged, onModelHealth, onBack }) {
@@ -123,7 +127,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
   const activeJobRef = useRef(null);
   const [importState, setImportState] = useState({ loading: false, sources: initialDraft?.importedSources ?? [], error: '' });
   const [importNotice, setImportNotice] = useState('');
-  const [ocrState, setOcrState] = useState({ loading: false, places: initialDraft?.ocrPlaces ?? [], warnings: initialDraft?.ocrWarnings ?? [] });
+  const [ocrState, setOcrState] = useState(() => ocrStateFromDraft(initialDraft));
   const [initialCandidatePlaces] = useState(() =>
     defaults.guide
       ? candidatesForPrefilledGuide(stripShareCommandBoilerplate(defaults.guide), [], { knownPlaces: knownPlacesForCity(initialCity) })
@@ -278,16 +282,21 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         const sources = mergeImportedSources(importSourcesRef.current, incoming);
         importSourcesRef.current = sources;
         setImportState({ loading: false, sources, error: '' });
-        if (data.guideText && incoming.some((s) => s?.status === 'fetched') && !guideRef.current.includes(data.guideText)) {
-          setGuide([guideRef.current.trim(), data.guideText].filter(Boolean).join('\n\n'));
+        const guideText = cleanImportedGuideText(data.guideText);
+        if (guideText && incoming.some((s) => s?.status === 'fetched') && !guideRef.current.includes(guideText)) {
+          setGuide([guideRef.current.trim(), guideText].filter(Boolean).join('\n\n'));
         }
         addCandidatePlaces(extractCandidatePlacesFromSources(incoming, knownPlacesForCity(city)));
         return incoming;
       })
       .catch((e) => {
         if (!mountedRef.current || ctrl.signal.aborted) return false;
-        setImportState((prev) => ({ ...prev, loading: false, error: e.message }));
-        setError(e.message);
+        const error = isNetworkFailure(e)
+          ? NETWORK_ERROR_KEPT_TEXT
+          : isAccessCodeError(e)
+            ? generationFailureCopy(e).detail
+            : '没能读取攻略。链接还在，可以稍后再试，或粘贴正文。';
+        setImportState((prev) => ({ ...prev, loading: false, error }));
         if (isAccessCodeError(e)) openAccessCode();
         return false;
       })
@@ -473,7 +482,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         if (mountedRef.current) onModelHealth?.(health);
       })
       .catch(() => {
-        if (mountedRef.current) onModelHealth?.({ ok: false, ready: false, reason: '模型服务检查失败' });
+        if (mountedRef.current) onModelHealth?.({ ok: false, ready: false });
       });
   }
 
@@ -486,9 +495,9 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
       if (!mountedRef.current) return;
       stopFollowingGeneration();
       finishGeneration(data.job);
-    } catch (e) {
+    } catch {
       if (!mountedRef.current) return;
-      setCancelState({ busy: false, error: `取消没有成功：${e.message}。生成仍在进行，可以稍后再试。` });
+      setCancelState({ busy: false, error: '暂时没能确认是否已取消。你填的内容还在，请稍后再试，或去「我的」看看有没有生成路书。' });
     }
   }
 
@@ -497,7 +506,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     const mode = typeof modeOverride === 'string' ? modeOverride : '';
     // Switching to 细品 after a failed 轻快 run is the user's choice; it is remembered for next time.
     if (mode) setGenerationMode(mode);
-    if (!guardLogin('你填的内容都在。没有账号？用邮箱注册就行，不用邀请码。', () => handleGenerate(mode))) return;
+    if (!guardLogin(LOGIN_TO_CONTINUE, () => handleGenerate(mode))) return;
     handleGenerate(mode);
   }
 
@@ -515,15 +524,12 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
   }
 
   async function quickGenerate() {
-    if (!guardLogin('你填的内容都在。没有账号？用邮箱注册就行，不用邀请码。', () => quickGenerate())) return;
+    if (!guardLogin(LOGIN_TO_CONTINUE, () => quickGenerate())) return;
     if (urlsPendingImport.length) {
       const imported = await handleImportLinks({ silentWhenComplete: true });
       if (!imported || !mountedRef.current) return;
-      setImportNotice(
-        imported.some((source) => source?.status === 'fetched')
-          ? '已提取攻略内容，确认想去的地点后生成。'
-          : '暂时没读到攻略正文，可以粘贴正文、上传截图或手动加地点。'
-      );
+      if (imported.some((source) => source?.status === 'fetched')) setImportNotice('读到攻略了。确认想去的地点后，就能生成路书。');
+      else if (!imported.length) setImportNotice('没读到攻略正文。可以上传截图、粘贴正文，或直接填写地点。');
       return;
     }
     if (
@@ -546,7 +552,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
   }
 
   async function next() {
-    if (step >= 1 && !guardLogin('你填的内容都在。没有账号？用邮箱注册就行，不用邀请码。', () => nextRef.current())) return;
+    if (step >= 1 && !guardLogin(LOGIN_TO_CONTINUE, () => nextRef.current())) return;
     if (step === 0) {
       if (!commitCity()) return;
       setStep(1);
@@ -568,7 +574,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         const blockedByWall = importSourcesRef.current?.some((s) => s?.status && s.status !== 'fetched');
         setError(
           blockedByWall
-            ? '这条链接所在平台限制外部读取正文：请点下方「上传笔记截图识别」，或手动加几个想去的地点。'
+            ? '没读到攻略正文。可以上传截图、粘贴正文，或直接填写地点。'
             : '还缺内容：贴一段攻略正文或写下需求，或手动加几个地点。只有分享口令、链接标题或截图文件名，没法生成。'
         );
         return;
@@ -614,18 +620,22 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     event.target.value = '';
     if (!files.length) return;
     if (!guardLogin('识别截图要用到 AI，登录后再选一次截图就行。')) return;
+    setError('');
     const oversizedFiles = files.filter((file) => file.size > MAX_SCREENSHOT_BYTES);
     if (oversizedFiles.length) {
       const names = oversizedFiles.map((file) => file.name).join('、');
-      const message = `截图 ${names} 超过单张 2 MB，请压缩或裁剪后重试`;
+      const message = `截图 ${names} 超过单张 2 MB，请压缩或裁剪后重试。`;
       setOcrState({ loading: false, places: [], warnings: [message] });
-      setError(message);
       return;
     }
     const notes = files.map((file) => `${file.name}（正在 OCR 识别）`);
     const finishNotes = (status) => {
       const replacements = new Map(files.map((file) => [`${file.name}（正在 OCR 识别）`, `${file.name}（${status}）`]));
       setScreenshotNotes((prev) => prev.map((note) => replacements.get(note) ?? note));
+    };
+    const showOcrFailure = () => {
+      setOcrState({ loading: false, places: [], warnings: [OCR_FAILURE_TEXT] });
+      finishNotes('OCR 识别失败，待手动复核');
     };
     setScreenshotNotes((prev) => [...prev, ...notes].slice(-8));
     setOcrState({ loading: true, places: [], warnings: [] });
@@ -642,10 +652,15 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
       );
       const data = await analyzeGuideImages(images, ctrl.signal);
       if (!mountedRef.current || ctrl.signal.aborted) return;
-      setOcrState({ loading: false, places: data.places ?? [], warnings: data.warnings ?? [] });
-      finishNotes(`OCR 已识别 ${data.places?.length ?? 0} 个地点`);
+      const places = data.places ?? [];
+      if (!places.length && !data.guideText?.trim()) {
+        showOcrFailure();
+        return;
+      }
+      setOcrState({ loading: false, places, warnings: places.length ? (data.warnings ?? []) : [OCR_TEXT_ONLY] });
+      finishNotes(`OCR 已识别 ${places.length} 个地点`);
       addCandidatePlaces(
-        (data.places ?? []).map((place) => ({
+        places.map((place) => ({
           name: place.name,
           source: '截图 OCR',
           origin: 'ocr',
@@ -659,26 +674,17 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         }))
       );
       const lines = [
-        `截图 OCR 识别：${files.map((file) => file.name).join('、')}`,
+        '从截图中识别到以下内容：',
         data.guideText,
-        ...(data.places ?? []).map(
+        ...places.map(
           (place, index) =>
             `${index + 1}. ${place.name}${place.time ? `｜${place.time}` : ''}${place.price ? `｜${place.price}` : ''}${place.note ? `｜${place.note}` : ''}`
         )
       ].filter(Boolean);
       setGuide([guideRef.current, lines.join('\n')].filter(Boolean).join('\n\n'));
-    } catch (e) {
+    } catch {
       if (!mountedRef.current || ctrl.signal.aborted) return;
-      setOcrState({ loading: false, places: [], warnings: [e.message] });
-      finishNotes('OCR 识别失败，待手动复核');
-      setGuide(
-        [
-          guideRef.current,
-          `已上传截图：${files.map((file) => file.name).join('、')}。截图暂未识别成功，请结合文件名线索和手动补充正文生成路线，未识别内容需标记为待复核。`
-        ]
-          .filter(Boolean)
-          .join('\n')
-      );
+      showOcrFailure();
     } finally {
       // 批次被中断（切换新批次或离开页面）时统一收尾占位备注，
       // 避免「正在 OCR 识别」永久残留在截图备注里。
@@ -733,8 +739,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     const sources = savedDraft.importedSources ?? [];
     importSourcesRef.current = sources;
     setImportState({ loading: false, sources, error: '' });
-    const places = savedDraft.ocrPlaces ?? [];
-    setOcrState({ loading: false, places, warnings: savedDraft.ocrWarnings ?? [] });
+    setOcrState(ocrStateFromDraft(savedDraft));
     setCandidatePlaces(savedDraft.candidatePlaces ?? []);
     setManualPlace(savedDraft.manualPlace ?? '');
     setStep(Math.min(2, Math.max(0, Number(savedDraft.step) || 0)));
@@ -830,12 +835,12 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
             </span>
           );
         if (defaults?.quotaWarning) parts.push(<span key="quota">{defaults.quotaWarning}</span>);
-        if (!isTrustedCity && step > 0) parts.push(<span key="trial">{city} 暂时只能生成 AI 草稿，地点和营业时间出发前要自己确认。</span>);
+        if (!isTrustedCity && step > 0) parts.push(<span key="trial">可以先生成一份{city}的 AI 草稿。地点、营业时间和导航位置，出发前请再核对。</span>);
         if (needsLogin) {
           const sampleRoute = curatedRoutes.find((r) => r.city === city) ?? curatedRoutes[0];
           parts.push(
             <span key="login" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>生成专属路书需先登录；未登录可先浏览已有的精选路书。</span>
+              <span>登录后就能排路线。</span>
               <button type="button" className="relative -my-2 inline-block py-2 font-bold underline underline-offset-2" onClick={() => openLogin('login')}>
                 现在登录
               </button>
@@ -846,7 +851,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
                   className="relative -my-2 inline-block py-2 font-bold underline underline-offset-2"
                   onClick={() => onOpenBook(curatedRouteToRoutebook(sampleRoute))}
                 >
-                  先看{sampleRoute.city}已有路书
+                  先看{sampleRoute.city}路书
                 </button>
               )}
             </span>
@@ -880,13 +885,13 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
       {draftResolution === 'pending' && savedDraft && step < 3 && !loading && (
         <Notice role="alert" className="mt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span>发现一份未完成草稿（{formatDraftTime(savedDraft.updatedAt)}）。请选择继续草稿，或用本次入口的新内容开始，避免误覆盖。</span>
+            <span>你在 {formatDraftTime(savedDraft.updatedAt)} 留了一份草稿。要接着写吗？如果用这次的内容，原草稿会被替换。</span>
             <span className="flex shrink-0 gap-2">
               <Button size="sm" variant="outline" onClick={resumeSavedDraft}>
-                继续草稿
+                继续编辑
               </Button>
               <Button size="sm" variant="primary" onClick={startNewBuilder}>
-                使用本次内容
+                使用新内容
               </Button>
             </span>
           </div>
@@ -971,7 +976,9 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         <Notice role="alert" className="mt-6">
           {needsAccessCode
             ? '需要平台访问码：请在右上角「高级设置」填写访问码。表单内容会保留，填写后即可生成。'
-            : `模型暂未就绪：${modelHealth?.reason || '请确认模型服务的 base URL 和 API key 可用'}。表单内容会保留，模型恢复后可以直接生成。`}
+            : modelHealth?.ready == null
+              ? '正在确认能否生成路书…'
+              : '暂时生成不了路书。你填的内容还在，请稍后再试。'}
         </Notice>
       )}
 
@@ -990,11 +997,11 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
               <Button variant="primary" className="min-w-32 sm:min-w-36" onClick={step === 1 ? quickGenerate : next} disabled={nextDisabled}>
                 {ocrState.loading ? (
                   <>
-                    <Loader2 className="animate-spin" /> 截图识别中...
+                    <Loader2 className="animate-spin" /> 截图识别中…
                   </>
                 ) : step === 1 ? (
                   <>
-                    <Sparkles /> 直接生成
+                    <Sparkles /> {urlsPendingImport.length > 0 ? '读取攻略' : '直接生成'}
                   </>
                 ) : step === 2 ? (
                   <>
@@ -1022,6 +1029,9 @@ function isSyntheticTemplateGuide(value) {
   const text = String(value ?? '').trim();
   if (!text) return true;
   return (
+    /^想去[^，。]{1,16}玩 (?:1 日|2 天 1 晚|3 天 2 晚)(?:，喜欢[^，。]+)?，希望少绕路。$/.test(text) ||
+    /^想去[^，。]{1,16}玩，尽量少绕路。$/.test(text) ||
+    // 旧草稿也可能保留改版前的默认句。
     /^想要.{1,16}(?:1 日|2 天 1 晚|3 天 2 晚)，主题偏好：.+希望路线可信/.test(text) ||
     /^想去.{1,16}，请(?:生成适合我的|基于我后续粘贴的攻略生成)可信路书。?$/.test(text)
   );
@@ -1051,6 +1061,16 @@ function isMeaningfulSavedDraft(draft, defaults) {
     String(c.departureHub ?? '').trim()
   );
   return hasCustomGuide || hasSources || hasOcr || hasManualOrDecided || hasCustomPrefs;
+}
+
+function ocrStateFromDraft(draft) {
+  const places = draft?.ocrPlaces ?? [];
+  const warnings = draft?.ocrWarnings ?? [];
+  // 旧草稿会把识别失败的原始报错存入提示。空结果只展示已知的提示语。
+  if (!places.length && warnings.length && warnings[0] !== OCR_TEXT_ONLY && !/^截图 .+ 超过单张 2 MB，请压缩或裁剪后重试。?$/.test(warnings[0])) {
+    return { loading: false, places, warnings: [OCR_FAILURE_TEXT] };
+  }
+  return { loading: false, places, warnings };
 }
 
 function readBuilderDraft(profileId) {
@@ -1101,6 +1121,16 @@ function buildCandidateGuide(candidatePlaces) {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+// Only clean the editor text. Keep the signed source records intact.
+function cleanImportedGuideText(value) {
+  return String(value ?? '')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*(?:来源\s*\d+\s*[｜|]|(?:可信信号|风险提示)\s*[：:]|抓取失败|HTTP\s*\d{3}\b)/i.test(line))
+    .map((line) => line.replace(/\s*[｜|]\s*(?:可信\s*\d+|(?:可信信号|风险提示)\s*[：:]|抓取失败|HTTP\s*\d{3}\b).*$/i, ''))
+    .join('\n')
+    .trim();
 }
 
 function extractCandidatePlacesFromSources(sources, knownPlaces = []) {

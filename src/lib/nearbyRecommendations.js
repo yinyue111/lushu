@@ -103,8 +103,8 @@ export function buildNearbyFacilities({ current, routebook, poiKnowledge = [], l
   if (!isSupportedCity(city) || !hasNearbyCoordinate(current)) return [];
   const routeStops = [...(routebook?.stops ?? []), ...(routebook?.variants ?? []).flatMap((variant) => variant.stops ?? [])];
   const candidates = [
-    ...routeStops.map((stop) => ({ row: stop, stop, source: '当前路书结构化设施' })),
-    ...poiKnowledge.map((row) => ({ row, stop: trustedKnowledgeStop(row, city), source: '平台 POI 库' }))
+    ...routeStops.map((stop) => ({ row: stop, stop, source: '来自这份路书' })),
+    ...poiKnowledge.map((row) => ({ row, stop: trustedKnowledgeStop(row, city), source: '来自地点库' }))
   ];
   const seen = new Set();
   return candidates
@@ -141,7 +141,7 @@ export function buildNearbyFacilities({ current, routebook, poiKnowledge = [], l
       name: candidate.stop.name,
       type: candidate.facilityType === 'toilet' ? '厕所' : '休息点',
       canNavigate: candidate.reviewStatus === 'approved',
-      reason: `${formatNearbyDistance(candidate.distance)}（直线） · ${candidate.source} · ${candidate.reviewStatus === 'approved' ? '设施类型已审' : '设施类型待复核，不可导航'}`
+      reason: `${formatNearbyDistance(candidate.distance)}（直线） · ${candidate.source} · ${candidate.reviewStatus === 'approved' ? '类型已核对' : '类型待确认，暂不能导航'}`
     }));
 }
 
@@ -161,7 +161,7 @@ export function buildNearbyDining({ current, routebook, catalogDining = [], limi
     })
     .map((stop) => ({
       stop,
-      note: stop.cost && !/待确认/.test(stop.cost) ? `路书内餐饮 · ${stop.cost}` : '路书内已排餐饮站'
+      note: stop.cost && !/待确认/.test(stop.cost) ? `路书内餐饮 · ${stop.cost}` : '已排进行程'
     }));
 
   const verifiedCatalog = (Array.isArray(catalogDining) ? catalogDining : [])
@@ -180,7 +180,7 @@ export function buildNearbyDining({ current, routebook, catalogDining = [], limi
         coordinatePrecision: 'exact',
         navigationDisabled: false
       },
-      note: item.note || '平台已核对位置餐饮点 · 价格以门店菜单为准'
+      note: item.note || '价格以门店菜单为准。'
     }))
     .filter(({ stop }) => hasNearbyCoordinate(stop));
 
@@ -202,7 +202,7 @@ export function buildNearbyDining({ current, routebook, catalogDining = [], limi
       kind: 'dining',
       facilityType: 'food',
       name: entry.stop.name,
-      type: '顺路吃饭',
+      type: '附近吃饭',
       stop: entry.stop,
       distance: entry.distance,
       canNavigate: true,

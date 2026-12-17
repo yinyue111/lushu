@@ -88,7 +88,7 @@ test('TripView header review copy speaks traveler language before and during che
   assert.equal(/沉淀完成度/.test(initialCopy), false);
 
   const midCopy = buildReview([{ stopId: 's1', localStopKey: 's1', status: 'visited', clientSyncStatus: 'queued' }], stops, stops[1], stops[2]);
-  assert.equal(midCopy, '已走 1/3 站 · 下一站 灵隐寺');
+  assert.equal(midCopy, '已打卡 1/3 站 · 下一站 灵隐寺');
 });
 
 test('tripRoutebookId matches active trip sessions for both local-only and cloud routebooks', () => {

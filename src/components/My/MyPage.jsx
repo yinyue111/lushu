@@ -1,4 +1,4 @@
-import { NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Camera, Copy, ExternalLink, Heart, MapPin, Navigation, Plus, Route, Trash2, UserRound } from 'lucide-react';
 import { Tabs } from 'radix-ui';
@@ -57,7 +57,7 @@ import { MyAccountPanel } from './MyAccountPanel';
 
 /** @param {Record<string, any>} props */
 export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook, onOpenCreator, onProfileChanged, onLocalBooksChanged }) {
-  const { required: loginRequired, account, requireLogin } = useAccount();
+  const { enabled: accountsEnabled, required: loginRequired, account, requireLogin } = useAccount();
   const [serverData, setServerData] = useState({ routebooks: [], checkins: [], clicks: [], favorites: [] });
   const [profile, setProfile] = useState(() => getProfile());
   const [profileMessage, setProfileMessage] = useState('');
@@ -69,6 +69,8 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
   const [deleteProfileOpen, setDeleteProfileOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const deleteInputId = useId();
+  const hasCloudProfile = Boolean(profile.profileAccessToken);
+  const deleteConfirmPhrase = hasCloudProfile ? '注销' : '删除';
   const [activeTab, setActiveTab] = useState(() =>
     typeof window !== 'undefined' && ['#account', '#nickname'].includes(window.location.hash) ? 'account' : 'routebooks'
   );
@@ -161,17 +163,8 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
         favorites: favoriteResult.status === 'fulfilled' ? (favoriteResult.value.favorites ?? []) : []
       });
       // 401/403 视为未授权静默降级，仅 5xx 才展示错误横幅。
-      const failures = /** @type {PromiseRejectedResult[]} */ (
-        [bookResult, checkinResult, clickResult, favoriteResult].filter((item) => item.status === 'rejected' && Number(item.reason?.status) >= 500)
-      );
-      setError(
-        failures.length
-          ? failures
-              .map((item) => item.reason?.message)
-              .filter(Boolean)
-              .join('；') || '云端暂时连不上'
-          : ''
-      );
+      const failed = [bookResult, checkinResult, clickResult, favoriteResult].some((item) => item.status === 'rejected' && Number(item.reason?.status) >= 500);
+      setError(failed ? '部分记录暂时没加载出来，已保存的本机记录仍可查看。请稍后刷新。' : '');
     });
     return () => ctrl.abort();
   }, [profile.id, profile.profileAccessToken, profile.accountUserId]);
@@ -244,7 +237,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       await deleteFavorite(profile.id, item.routeId);
       setFavoriteNotice('已取消收藏（本机和云端都已移除）。');
     } catch (removeError) {
-      setFavoriteNotice(`本机已取消收藏，云端取消失败：${removeError?.message || '请稍后重试'}`);
+      setFavoriteNotice(`这台设备上已取消收藏，暂时没能同步。${isNetworkFailure(removeError) ? NETWORK_ERROR_TEXT : '请稍后再试。'}`);
     }
   }
 
@@ -279,7 +272,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       try {
         await deleteRoutebookRemote(remoteId, { profileId: profile.id, editToken: book.editToken || '' });
       } catch (error) {
-        setDeleteTarget({ ...target, error: error?.message || NETWORK_ERROR_TEXT });
+        setDeleteTarget({ ...target, error: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时没能从账号里删除这份路书，请稍后再试。' });
         return;
       }
       setServerData((current) => ({ ...current, routebooks: current.routebooks.filter((item) => item.publicId !== remoteId) }));
@@ -294,7 +287,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
     const next = updateProfile(profile);
     setProfile(next);
     if (!hasProfileCloudRegistrationConsent(next)) {
-      setProfileMessage('偏好已保存在本机，未上传到云端');
+      setProfileMessage('偏好已保存在这台设备上，未上传到云端。');
       onProfileChanged?.(next);
       return;
     }
@@ -305,15 +298,16 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       const saved = adoption.profile;
       setProfile(saved);
       onProfileChanged?.(saved);
-      setProfileMessage(adoption.migratedCount ? `已保存偏好，并迁移 ${adoption.migratedCount} 条本机资产到新身份` : '已保存偏好，下一次生成会默认套用');
-    } catch (err) {
-      setProfileMessage(`已存在这台设备上，云端同步失败：${err.message}`);
+      setProfileMessage(adoption.migratedCount ? `偏好已保存。${migratedRecordsText(adoption.migratedCount)}` : '偏好已保存，下次排路线时会用上。');
+    } catch {
+      setProfileMessage('偏好已保存在这台设备上，暂时没同步成功，请稍后再试。');
     }
   }
 
   async function prepareSyncCode({ copy = false } = {}) {
     setSyncBusy(true);
     setProfileMessage('正在准备跨设备恢复码…');
+    let codeReady = false;
     try {
       let activeProfile = profile;
       if (!activeProfile.profileAccessToken) {
@@ -326,15 +320,24 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       const issued = await issueRecoveryCode(activeProfile.id);
       const code = issued.recoveryCode;
       setSyncCode(code);
+      codeReady = true;
       if (copy) {
         if (!navigator.clipboard?.writeText) throw new Error('浏览器未开放剪贴板权限');
         await navigator.clipboard.writeText(code);
-        setProfileMessage('恢复码已复制，请只保存到自己的密码管理器或私密设备');
+        setProfileMessage('恢复码已复制，请保存在自己的密码管理器或私密设备上。');
       } else {
-        setProfileMessage('一次性恢复码已生成，有效期 7 天；恢复成功后旧设备凭据会失效');
+        setProfileMessage('一次性恢复码已生成，有效期 7 天。恢复成功后，旧设备将无法继续访问此账号。');
       }
     } catch (err) {
-      setProfileMessage(`恢复码生成失败：${err.message}`);
+      setProfileMessage(
+        codeReady
+          ? '恢复码已生成，没能自动复制。请手动复制并保存。'
+          : isNetworkFailure(err)
+            ? NETWORK_ERROR_TEXT
+            : err?.code === 'PROFILE_CLOUD_REGISTRATION_CONSENT_REQUIRED'
+              ? '请先同意将资料同步到云端，再生成恢复码。'
+              : '暂时没能生成恢复码，请稍后再试。'
+      );
     } finally {
       setSyncBusy(false);
     }
@@ -356,9 +359,9 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       setSyncCode('');
       setRecoveryCode('');
       onProfileChanged?.(next);
-      setProfileMessage(`账号已恢复${adoption.migratedCount ? `，并迁移 ${adoption.migratedCount} 条本机资产` : ''}`);
+      setProfileMessage(`账号已恢复。${migratedRecordsText(adoption.migratedCount)}`);
     } catch (err) {
-      setProfileMessage(`账号恢复失败：${err.message}`);
+      setProfileMessage(isNetworkFailure(err) ? NETWORK_ERROR_TEXT : '没能恢复账号。请检查恢复码是否完整、是否还在有效期内，再试一次。');
     } finally {
       setSyncBusy(false);
     }
@@ -386,9 +389,9 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       link.download = `路书个人资料-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setProfileMessage('个人资料已导出，请妥善保管其中的行程和照片');
+      setProfileMessage('个人资料已导出，请妥善保管其中的行程和照片。');
     } catch (err) {
-      setProfileMessage(`导出失败：${err.message}`);
+      setProfileMessage(isNetworkFailure(err) ? NETWORK_ERROR_TEXT : '暂时没能导出资料，请稍后再试。');
     } finally {
       setSyncBusy(false);
     }
@@ -413,9 +416,11 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       setLocalDataVersion((value) => value + 1);
       onProfileChanged?.(fresh);
       onLocalBooksChanged?.();
-      setProfileMessage(deleting ? '账号已注销。运营备份中的副本最多保留 30 天，之后清除。' : '已退出。');
+      setProfileMessage(
+        deleting ? (hasCloudProfile ? '账号已注销。运营备份中的副本最多保留 30 天，之后清除。' : '已删除这台设备上的资料。') : '已退出这台设备。'
+      );
     } catch (err) {
-      setProfileMessage(`${deleting ? '注销' : '退出'}未完成：${err.message}`);
+      setProfileMessage(isNetworkFailure(err) ? NETWORK_ERROR_TEXT : `${deleting ? deleteConfirmPhrase : '退出'}未完成，请稍后再试。`);
     } finally {
       resumeQueue?.();
       setSyncBusy(false);
@@ -429,6 +434,14 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
     { id: 'account', icon: UserRound, label: '账号' }
   ];
   const displayName = profile.creatorName || '旅行者';
+  const storageHint =
+    account || profile.accountUserId
+      ? '路书、收藏和打卡会同步到账号。换设备登录后，就能查看已同步的记录。'
+      : !loginRequired && hasCloudProfile
+        ? '本机和云端的记录会一起显示。换设备时，可以用恢复码找回已同步的记录。'
+        : accountsEnabled
+          ? '路书先存在这台设备上。登录后，可以把草稿存进账号。'
+          : '路书先存在这台设备上。可以在「账号」里开启云端同步。';
 
   return (
     <div className="page-enter mx-auto max-w-[1200px] px-4 pt-6 pb-16 lg:px-8 lg:pt-10">
@@ -441,11 +454,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="text-title font-extrabold tracking-tight lg:text-display-sm">我的</h1>
-          <p className="mt-1 max-w-[36em] text-meta leading-relaxed text-muted max-sm:hidden">
-            {account || profile.accountUserId
-              ? '路书、收藏和打卡会自动云端同步，换设备登录就能接着用。'
-              : '本机和云端的记录合在一起显示。换设备时用恢复码接着用。'}
-          </p>
+          <p className="mt-1 max-w-[36em] text-meta leading-relaxed text-muted max-sm:hidden">{storageHint}</p>
         </div>
         <Button variant="primary" className={cn('max-sm:w-full', activeTab === 'routebooks' && !books.length && 'max-sm:hidden')} onClick={() => onNewBook({})}>
           <Plus /> 新建路书
@@ -453,7 +462,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       </header>
       {error && (
         <p className="mt-4 rounded-tile bg-lemon-soft px-4 py-3 text-sm font-semibold text-lemon-ink" role="status" aria-live="polite" aria-atomic="true">
-          云端记录暂时读不到，先显示本机数据。（{error}）
+          {error}
         </p>
       )}
 
@@ -477,11 +486,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
             <h2 id="my-books" className="mb-2 text-title-xs font-extrabold tracking-tight">
               我的路书 <span className="num text-muted">{books.length}</span>
             </h2>
-            <p className="mb-3 text-sm text-muted">
-              {profile.accountUserId
-                ? '登录后生成和保存的路书都存在账号里，换手机、换电脑登录也能看到。'
-                : '现在存在这台设备上。登录后，路书会存进账号，换设备也能看到。'}
-            </p>
+            <p className="mb-3 text-sm text-muted sm:hidden">{storageHint}</p>
             {bookCities.length >= 2 && (
               <div className="mb-3.5 flex flex-wrap gap-1.5" role="group" aria-label="按城市筛选路书" data-testid="my-city-filters">
                 <button
@@ -528,7 +533,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                         meta={routebookCardMeta(book, {
                           extra: [
                             book.city || '城市待补充',
-                            activeTrip ? `行中已走 ${activeTrip.done}/${activeTrip.total} 站` : publishStatusLabel(book.publishStatus),
+                            activeTrip ? `已到过或跳过 ${activeTrip.done}/${activeTrip.total} 站` : publishStatusLabel(book.publishStatus),
                             book.routingWarning?.unverifiedLegs ? `${book.routingWarning.unverifiedLegs} 段路线还没查` : ''
                           ]
                             .filter(Boolean)
@@ -573,9 +578,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                 icon={Route}
                 art
                 text={
-                  loginRequired && !account
-                    ? '生成专属路书需先登录；未登录也可以先逛精选路书，或把别人分享的路书存下来。'
-                    : '还没有路书。贴一段攻略，或者直接选个城市，先排一条路线。'
+                  loginRequired && !account ? '登录后就能排路线。还没登录也能存下朋友分享的路书。' : '还没有路书。贴一段攻略，或者直接选个城市，先排一条路线。'
                 }
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
@@ -584,7 +587,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                       size="sm"
                       onClick={() => {
                         if (loginRequired && !account) {
-                          requireLogin('生成专属路书需先登录；未登录可先看精选路书。', () => onNewBook({}));
+                          requireLogin('登录后就能排路线。还没登录也能存下朋友分享的路书。', () => onNewBook({}));
                           return;
                         }
                         onNewBook({});
@@ -676,7 +679,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
             <h2 id="my-wishlist-heading" className="text-lg font-extrabold">
               平时攒的想去清单 <span className="num text-muted">{wishlistItems.length}</span>
             </h2>
-            <p className="mt-0.5 text-xs text-muted">刷到想去的景点或小店先随手记下，按城市自动归类，出发前一键排成顺路路书。</p>
+            <p className="mt-0.5 text-xs text-muted">想去的景点和小店，先记在这里。我们会按城市归类，出发前可以用它们排路线。</p>
             <form
               className="mt-3 grid gap-2 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
               onSubmit={(event) => {
@@ -855,7 +858,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                       >
                         {dayChoices.map((d) => (
                           <option key={d} value={d}>
-                            {d}
+                            {displayDay(d)}
                           </option>
                         ))}
                       </select>
@@ -870,7 +873,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                           if (!res) return;
                           if (res.alreadyExists) {
                             setWishAppendFeedback({
-                              text: `《${chosen.title}》里已经有「${wishTargetItem.place}」（在 ${res.day}）`,
+                              text: `《${chosen.title}》${displayDay(res.day)}已经安排了「${wishTargetItem.place}」。`,
                               book: chosen
                             });
                             setWishTargetItem(null);
@@ -897,7 +900,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                           onLocalBooksChanged?.();
                           setWishTargetItem(null);
                           setWishAppendFeedback({
-                            text: `已把「${wishTargetItem.place}」加到《${finalBook.title}》${res.day}（当天共 ${res.dayStopCount} 站${res.crowdedDay ? '，当天站点偏满可适当调整' : '，节奏合适'}）`,
+                            text: `已把「${wishTargetItem.place}」加到《${finalBook.title}》${displayDay(res.day)}。当天共 ${res.dayStopCount} 站${res.crowdedDay ? '，行程可能有点赶' : ''}。`,
                             book: finalBook
                           });
                         }}
@@ -972,7 +975,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                 />
               </>
             ) : (
-              <Empty icon={Heart} text="在路书页点“收藏”，喜欢的路线就会出现在这里。" />
+              <Empty icon={Heart} text="在路书页点「收藏」，喜欢的路线就会出现在这里。" />
             )}
           </section>
         </Tabs.Content>
@@ -1014,7 +1017,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
                 />
               </>
             ) : (
-              <Empty icon={Camera} text="出行时在路书里点“我到了”，GPS 和体验反馈会记在这里。" />
+              <Empty icon={Camera} text="还没有打卡记录。出行时点「我到了，记录一下」，就能记下游玩体验。" />
             )}
           </section>
           {clicks.length > 0 && (
@@ -1068,10 +1071,10 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
         title={deleteTarget?.error ? '删除失败' : deleteTarget?.inAccount ? '删除路书' : '删除本机存档'}
         description={
           deleteTarget?.error
-            ? `没能从账号里删除：${deleteTarget.error}`
+            ? deleteTarget.error
             : deleteTarget?.inAccount
               ? `确定删除「${deleteTarget.label}」吗？会从你的账号里删掉，所有设备都看不到了，不能撤销。`
-              : `确定删除「${deleteTarget?.label || ''}」的本机存档吗？云端已保存的副本不受影响。`
+              : `确定删除「${deleteTarget?.label || ''}」的本机存档吗？删除后不能撤销，云端已保存的副本不受影响。`
         }
         confirmLabel={deleteTarget?.error ? '知道了' : '删除'}
         cancelLabel={deleteTarget?.error ? '关闭' : '取消'}
@@ -1081,8 +1084,12 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       />
       <ConfirmDialog
         open={confirmLogoutOpen}
-        title="退出本机身份"
-        description="退出后，这台设备上的资料会清掉，云端登录凭据也会作废；要再看云端的路书，需要重新登录。确定退出吗？"
+        title="退出这台设备"
+        description={
+          hasCloudProfile
+            ? '确定退出这台设备吗？这台设备上的资料会被清除，无法撤销。要再看已同步的路书，需要重新登录。'
+            : '确定退出这台设备吗？这台设备上的资料会被清除，无法撤销。建议先导出备份。'
+        }
         confirmLabel="退出"
         cancelLabel="取消"
         danger
@@ -1101,19 +1108,26 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
           }
         }}
       >
-        <DialogContent title="注销并删除资料" description="将永久删除云端资料、路书、打卡、照片及本机副本，建议先导出备份。">
+        <DialogContent
+          title={hasCloudProfile ? '注销并删除' : '删除本机资料'}
+          description={
+            hasCloudProfile
+              ? '注销后，云端资料、路书、打卡、照片和本机副本都会被删除，无法撤销。建议先导出备份。运营备份中的副本最多保留 30 天，之后清除。'
+              : '将删除这台设备上的资料、路书和打卡记录，无法撤销。建议先导出备份。'
+          }
+        >
           <form
             className="grid gap-3"
             onSubmit={(event) => {
               event.preventDefault();
-              if (deleteConfirmText.trim() !== '注销') return;
+              if (deleteConfirmText.trim() !== deleteConfirmPhrase) return;
               setDeleteProfileOpen(false);
               setDeleteConfirmText('');
               void endAccount('delete');
             }}
           >
             <label htmlFor={deleteInputId} className="text-sm font-bold text-ink-2">
-              请输入「注销」确认删除
+              请输入「{deleteConfirmPhrase}」确认删除
             </label>
             <input
               id={deleteInputId}
@@ -1121,7 +1135,7 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
               value={deleteConfirmText}
               onChange={(event) => setDeleteConfirmText(event.target.value)}
               autoComplete="off"
-              placeholder="输入：注销"
+              placeholder={`输入「${deleteConfirmPhrase}」`}
             />
             <div className="mt-1 flex flex-wrap justify-end gap-2">
               <Button
@@ -1134,8 +1148,8 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
               >
                 取消
               </Button>
-              <Button type="submit" variant="danger" disabled={syncBusy || deleteConfirmText.trim() !== '注销'}>
-                确认注销
+              <Button type="submit" variant="danger" disabled={syncBusy || deleteConfirmText.trim() !== deleteConfirmPhrase}>
+                {hasCloudProfile ? '注销并删除' : '删除本机资料'}
               </Button>
             </div>
           </form>
@@ -1143,6 +1157,14 @@ export default function MyPage({ onOpenBook, onStartTrip = undefined, onNewBook,
       </Dialog>
     </div>
   );
+}
+
+function displayDay(day) {
+  return String(day).replace(/^Day\s*(\d+)$/i, '第 $1 天');
+}
+
+function migratedRecordsText(count) {
+  return count ? `这台设备上的 ${count} 条记录也已转到当前账号。` : '';
 }
 
 /** @param {Record<string, any>} props */

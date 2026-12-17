@@ -67,8 +67,8 @@ test('distanceKm / navigability / labels', () => {
   assert.equal(distanceKm(a, { ...b, geoConfidence: 30 }), null, 'low confidence legs are not measured');
   assert.equal(isNavigableCoordinate({ ...a, coordinateSource: 'city-center' }), false);
   assert.equal(coordinateReviewLabel(a), '可导航');
-  assert.equal(coordinateReviewLabel({ lat: 30, lng: 120, geoConfidence: 10 }), '定位待复核');
-  assert.equal(coordinateReviewLabel({}), '缺少坐标');
+  assert.equal(coordinateReviewLabel({ lat: 30, lng: 120, geoConfidence: 10 }), '位置待确认');
+  assert.equal(coordinateReviewLabel({}), '还没找到准确位置，暂时不能直接导航。');
   assert.match(routeLegLabel(a, b), /^步行约 \d+ 分钟 · 直线 [\d.]+ km（路线还没查）$/);
   assert.equal(routeLegLabel(a, {}), '路程待核对');
 });

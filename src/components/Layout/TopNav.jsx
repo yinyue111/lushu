@@ -63,7 +63,7 @@ export default function TopNav({ view, onNavigate, modelHealth, hidden = false }
           {!modelStatus.hide && modelStatus.label && !(accountsEnabled && !account) && (
             <span
               className="hidden items-center gap-1.5 rounded-full bg-canvas px-3 py-1.5 text-meta font-semibold text-ink-2 sm:inline-flex"
-              title={modelHealth?.reason || undefined}
+              title={modelHealth?.ready == null ? '正在确认能否生成路书…' : '暂时生成不了路书，请稍后再试。'}
             >
               <span className={cn('size-2 rounded-full', modelStatus.tone === 'warn' ? 'bg-lemon' : 'bg-line-strong')} aria-hidden="true" />
               {modelStatus.label}

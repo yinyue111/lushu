@@ -13,14 +13,14 @@ const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429]);
 const CHECKIN_STORAGE_PREFIX = 'trusted-routebook:checkins:';
 // 身份类同步错误：可通过注册/同步身份修复，保持可重试而不是死路。
 const PROFILE_SYNC_ERROR_CODES = new Set(['PROFILE_NOT_REGISTERED', 'PROFILE_TOKEN_REQUIRED']);
-const PROFILE_SYNC_GUIDANCE = '身份未同步，请到『我的页』同步身份或输入恢复码后重试';
+const PROFILE_SYNC_GUIDANCE = '打卡还在这台设备上。请到「我的 → 账号」检查登录和同步设置后重试。';
 // 照片被服务端明确拒绝时放弃照片、继续上传打卡行本身。
 const PHOTO_TERMINAL_ERROR_CODES = new Set(['PHOTO_INVALID', 'PHOTO_TOO_LARGE']);
 // 本地打卡队列截断上限：与迁移侧 storage.js 的 MAX_SCOPED_LIST_ROWS 保持一致。
 const MAX_QUEUE_ROWS = 120;
 // 旧身份行连续跳过上限：达到后停止自动重试，避免每 15 秒空转刷错误。
 const FOREIGN_PROFILE_MAX_AUTO_RETRIES = 8;
-const FOREIGN_PROFILE_GUIDANCE = '该记录属于其他本地身份，请在该身份下打开或手动处理';
+const FOREIGN_PROFILE_GUIDANCE = '这条打卡用的是另一份资料，请切回打卡时使用的资料。';
 
 export function queueCheckin(rows, row) {
   const clientLocalId = requireClientLocalId(row);
@@ -213,7 +213,7 @@ export async function flushAllCheckinQueues({ profile, signal } = {}) {
     if (activeProfile?.id && activeProfile.id !== 'anonymous' && !activeProfile.profileAccessToken && !activeProfile.accountUserId) {
       if (!hasProfileCloudRegistrationConsent(activeProfile)) {
         result.registrationError = '尚未开启云端同步';
-        result.guidance = '反馈保留在本机；请在「我的 → 账号」明确开启云端同步后再补传';
+        result.guidance = '打卡只存在这台设备上。想同步，请到「我的 → 账号」开启云端同步。';
         return result;
       }
       try {

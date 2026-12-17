@@ -13,12 +13,10 @@ export default function LocationConsentDialog({ open, onAgree, onDecline }) {
     >
       <DialogContent title="用你的位置核对是否到达？" description="只有点「同意并定位」后才会请求浏览器定位。">
         <div className="space-y-3 text-copy">
-          <ul className="list-disc space-y-1.5 pl-5">
-            <li>用途：仅在你主动打卡时读取一次当前位置，与该站点坐标比对，判断是否计入「到达核对」。</li>
-            <li>上传内容：经纬度、定位精度、坐标系标注和浏览器标识，随这条打卡保存在云端。</li>
-            <li>不做：不后台追踪，不连续定位，不用于广告。</li>
-            <li>你可以：不同意也能打卡（记为普通反馈）；在「我的」导出或注销时一并导出或删除这些记录；随时在隐私说明页撤回本机的定位同意。</li>
-          </ul>
+          <p>只有在你打卡时主动选择定位，我们才会读取一次当前位置，和这站的位置对照，核对你是否到达。</p>
+          <p>开启云端同步后，经纬度、定位精度、坐标系标注和浏览器标识会随这条打卡一起上传，保存在云端。</p>
+          <p>我们不会在后台追踪你，不会连续定位，也不会把位置用于广告。不同意定位也能打卡，记录会作为普通反馈保留。</p>
+          <p>你可以在「我的」导出这些记录，注销账号时会一并删除。也可以随时在隐私说明页撤回这台设备上的定位同意。</p>
           <p className="text-meta text-muted">
             详见{' '}
             <a className="underline" href="/privacy" target="_blank" rel="noreferrer">

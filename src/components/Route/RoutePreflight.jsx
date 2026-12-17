@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { predictionAverage, productCategoryKind, productCtaLabel, productLinkLabel } from './routebookModel';
+import { productCategoryKind, productCtaLabel, productLinkLabel } from './routebookModel';
 import { isTongchengProduct } from '../../lib/products';
 import { useVisibleOnce } from '../../lib/useVisibleOnce';
 import { validationFallbackDetail, validationStateTone } from '../../lib/validationCopy';
@@ -58,6 +58,12 @@ export function RoutePreflight({ routebook }) {
   const isDeferredSecondaryCheck = (check) => routingUnchecked && (check.id === 'edit-tempo' || check.id === 'edit-detour') && check.state === '还没查';
   const attentionChecks = checks.filter((check) => validationStateTone(check.state) === 'warn' && !isDeferredSecondaryCheck(check));
   const passedChecks = checks.filter((check) => validationStateTone(check.state) !== 'warn' || isDeferredSecondaryCheck(check));
+  const sourceInfo = source && (
+    <CheckTile icon={FileSearch} title="攻略来源" chip={`${source.sourceCount} 条`} tone="sky">
+      参考了 {source.sourceCount} 条攻略。攻略内容只用于安排路线，实际体验看游客打卡。
+      {Array.isArray(source.platforms) && source.platforms.filter(Boolean).length ? `来自：${source.platforms.filter(Boolean).join('、')}。` : ''}
+    </CheckTile>
+  );
   const warnCount = attentionChecks.length;
   const summaryBits = [
     warnCount ? `${warnCount} 项待留意` : checks.length ? `全部 ${checks.length} 项正常` : '',
@@ -70,7 +76,7 @@ export function RoutePreflight({ routebook }) {
           id="preflight-title"
           className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-copy font-extrabold tracking-tight lg:text-title-xs [&::-webkit-details-marker]:hidden"
         >
-          <span>诊断与补充说明</span>
+          <span>出发前检查</span>
           <span className="text-meta font-semibold text-muted group-open:hidden">{summaryBits.join(' · ') || '展开详情'}</span>
           <span className="hidden text-meta font-semibold text-muted group-open:inline">收起</span>
         </summary>
@@ -90,7 +96,7 @@ export function RoutePreflight({ routebook }) {
           (attentionChecks.length > 0 ? (
             <details className="mt-3 rounded-card border border-line bg-white px-3.5 py-1">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-muted [&::-webkit-details-marker]:hidden">
-                <span>{passedChecks.length > 0 ? `其余 ${passedChecks.length} 项常规与补充说明` : '攻略来源与同行反馈'}</span>
+                <span>{passedChecks.length > 0 ? `其他 ${passedChecks.length} 项检查` : '攻略来源与同行反馈'}</span>
                 <span className="text-meta">展开查看</span>
               </summary>
               <div className="mt-2 pb-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -102,14 +108,7 @@ export function RoutePreflight({ routebook }) {
                     </CheckTile>
                   );
                 })}
-                {source && (
-                  <CheckTile icon={FileSearch} title="攻略来源" chip={`${source.sourceCount} 条`} tone="sky">
-                    来源预测均分 {predictionAverage(source)}，只辅助解析，不代表有人真的去过。
-                    {Array.isArray(source.platforms) && source.platforms.filter(Boolean).length
-                      ? ` 来自：${source.platforms.filter(Boolean).join('、')}。`
-                      : ''}
-                  </CheckTile>
-                )}
+                {sourceInfo}
                 {feedback && (feedback.attestedCheckinCount || feedback.correctionCount || feedback.feedbackCount) > 0 && (
                   <CheckTile icon={MessageSquareText} title="走过的人怎么说" chip={`${feedback.attestedCheckinCount || 0} 次打卡`} tone="ok">
                     到达率 {feedback.completionRate || 0}% · 踩坑率 {feedback.pitfallRate || 0}% · 纠错 {feedback.correctionCount || 0} 条。
@@ -127,12 +126,7 @@ export function RoutePreflight({ routebook }) {
                   </CheckTile>
                 );
               })}
-              {source && (
-                <CheckTile icon={FileSearch} title="攻略来源" chip={`${source.sourceCount} 条`} tone="sky">
-                  来源预测均分 {predictionAverage(source)}，只辅助解析，不代表有人真的去过。
-                  {Array.isArray(source.platforms) && source.platforms.filter(Boolean).length ? ` 来自：${source.platforms.filter(Boolean).join('、')}。` : ''}
-                </CheckTile>
-              )}
+              {sourceInfo}
               {feedback && (feedback.attestedCheckinCount || feedback.correctionCount || feedback.feedbackCount) > 0 && (
                 <CheckTile icon={MessageSquareText} title="走过的人怎么说" chip={`${feedback.attestedCheckinCount || 0} 次打卡`} tone="ok">
                   到达率 {feedback.completionRate || 0}% · 踩坑率 {feedback.pitfallRate || 0}% · 纠错 {feedback.correctionCount || 0} 条。
@@ -279,13 +273,18 @@ export function EditToolbar({
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-xs font-semibold text-ink-2 sm:min-h-9 [&::-webkit-details-marker]:hidden">
           更多改法 <span className="font-normal text-muted">· 低预算、亲子、地铁优先、AI 重排</span>
         </summary>
-        <p className="mt-2 text-meta font-semibold text-ink-2">按规则调整站点顺序（不消耗生成次数）</p>
+        <p className="mt-2 text-meta font-semibold text-ink-2">在本机调整（不消耗生成次数）</p>
         <div className="mt-1.5 flex flex-wrap gap-2">
           {MORE_MODES.map(({ mode, icon: Icon }) => (
             <Button key={mode} size="sm" onClick={() => onMode(mode)} disabled={saving}>
               <Icon /> {mode}
             </Button>
           ))}
+          {hasModel && (
+            <Button size="sm" variant="outline" onClick={onStripModel} disabled={saving}>
+              <Trash2 /> 去掉 AI 加的站
+            </Button>
+          )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => onTransportPref?.('transit')} disabled={saving}>
@@ -293,18 +292,14 @@ export function EditToolbar({
           </Button>
           <span className="text-meta text-muted">仅切换交通偏好，保留站点顺序</span>
         </div>
-        <p className="mt-3 text-meta font-semibold text-ink-2">让 AI 改（耗 1 次 AI 重排次数）</p>
+        <p className="mt-3 text-meta font-semibold text-ink-2">让 AI 调整</p>
+        <p className="mt-1 text-meta text-muted">生成预览会用掉 1 次微调机会。</p>
         <div className="mt-1.5 flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => onPatchDay?.(activeDay)} disabled={saving}>
             <Sparkles /> AI 重排这一天
           </Button>
-          {hasModel && (
-            <Button size="sm" variant="outline" onClick={onStripModel} disabled={saving}>
-              <Trash2 /> 去掉 AI 加的站
-            </Button>
-          )}
         </div>
-        <p className="mt-3 text-meta text-muted">想从头来过？右上「⋯」里的「整本重生成」会耗 1 次生成次数。</p>
+        <p className="mt-3 text-meta text-muted">想从头排？点「更多」里的「重新排路线」。重新生成会用掉 1 次生成机会。</p>
       </details>
       {(variants.length > 0 || variantState) && (
         <div className="mt-3">
@@ -342,7 +337,8 @@ export function EditToolbar({
 }
 
 const PRODUCT_ICONS = { ticket: Ticket, boat: Ship, hotel: BedDouble, play: Compass, other: ExternalLink };
-const PRICE_NOTE = '价格与余量以落地页为准';
+const PRICE_NOTE = '价格和余量以同程页面为准';
+const BOOKING_PRICE_NOTE = '价格和余量以预订页面为准';
 
 export function RouteProducts({ products, onClick, onVisible = undefined }) {
   if (!products.length) return null;
@@ -352,7 +348,7 @@ export function RouteProducts({ products, onClick, onVisible = undefined }) {
       <h2 id="products-title" className="text-xl font-extrabold tracking-tight lg:text-2xl">
         {allTongcheng ? '顺路可订 · 同程旅行' : '顺路可订'}
       </h2>
-      <p className="mt-1 mb-3 text-meta text-muted">按当前行程匹配 · {PRICE_NOTE}</p>
+      <p className="mt-1 mb-3 text-meta text-muted">{allTongcheng ? PRICE_NOTE : BOOKING_PRICE_NOTE}。</p>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {products.map((item, index) => (
           <RouteProductCard
@@ -389,7 +385,9 @@ export function ProductCardButton({ item, onClick, ref }) {
       </Chip>
       <b className="text-copy leading-snug text-ink [overflow-wrap:anywhere]">{item.title}</b>
       {item.matchReason && <span className="rounded-tile bg-canvas px-2 py-1 text-xs text-ink-2 [overflow-wrap:anywhere]">{item.matchReason}</span>}
-      {item.price && item.price !== PRICE_NOTE && <span className="text-meta text-muted">{item.price}</span>}
+      {item.price && item.price !== PRICE_NOTE && item.price !== '价格与余量以落地页为准' && item.price !== BOOKING_PRICE_NOTE && (
+        <span className="text-meta text-muted">{item.price}</span>
+      )}
       <span className="mt-auto inline-flex items-center gap-1.5 self-end rounded-full bg-primary-soft px-3 py-1.5 text-sm font-bold text-primary-strong group-hover:bg-primary-strong group-hover:text-white">
         {productCtaLabel(item)} {item.url && <ExternalLink className="size-3.5" aria-hidden="true" />}
       </span>

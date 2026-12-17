@@ -93,7 +93,7 @@ export function prepareProfileSyncPayload(profile = getProfile()) {
 
 export function resetProfile() {
   const fresh = { ...defaultProfile, id: createProfileId(), preferredCities: [...defaultProfile.preferredCities], themes: [...defaultProfile.themes] };
-  if (!writeProfile(fresh)) throw new Error('无法清除本机账号凭据，请在浏览器设置中清除本站数据');
+  if (!writeProfile(fresh)) throw new Error('这台设备上的账号信息没能清除。清除本站数据会删掉只存在本机的记录，无法撤销。请先备份还能查看的内容。');
   try {
     localStorage.removeItem(PROFILE_REGISTRATION_KEY);
   } catch {

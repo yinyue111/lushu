@@ -12,8 +12,7 @@ function stopKey(stop) {
 function sanitizeNoteText(value) {
   // 保持与全站平实克制的标点风格一致，去掉全角感叹号等夸张符号。
   return String(value ?? '')
-    .replace(/！+/g, '。')
-    .replace(/!+/g, '.')
+    .replace(/[！!]+/g, '。')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -22,14 +21,29 @@ function formatQueueUnit(raw) {
   const text = String(raw ?? '').trim();
   if (!text) return '';
   if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text) === 0 ? '0 分钟' : `${text} 分钟`;
-  return text;
+  return text.replace(/(\d)\s*(分钟|小时)/g, '$1 $2');
 }
 
 function formatCostUnit(raw) {
   const text = String(raw ?? '').trim();
   if (!text) return '';
   if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text) === 0 ? '免费' : `${text} 元`;
-  return text;
+  return text.replace(/(\d)\s*元/g, '$1 元');
+}
+
+export function crowdDescription(crowd) {
+  const labels = { 清净: '人不多', 适中: '人流适中', 拥挤: '人有点多', 人挤人: '人挤人' };
+  return labels[crowd] || crowd || '';
+}
+
+function queueDescription(queue, approximate = false) {
+  if (!queue) return '';
+  if (queue === '0 分钟') return '不用排队';
+  return approximate ? `排队约 ${queue.replace(/^约\s*/, '')}` : `排了 ${queue}`;
+}
+
+function plannedTime(time) {
+  return time ? `计划 ${time}` : '';
 }
 
 function wasSkipped(stop, checkin) {
@@ -47,7 +61,7 @@ function hasVisit(stop, checkin) {
 }
 
 /**
- * 汇总回顾页与游记所需的结构化旅程实测数据。
+ * 汇总回顾页与游记所需的行程和打卡记录。
  * @param {any} routebook
  * @param {any[]} stops
  * @param {Map<string, any>} latestByStop
@@ -77,7 +91,7 @@ export function summarizeReviewJourney(routebook, stops = [], latestByStop = new
     if (checkin.pitfall) {
       pitfalls.push(`${stop.name}：${sanitizeNoteText(checkin.pitfall)}`);
     } else if (checkin.worth === '踩坑' && stop?.name) {
-      pitfalls.push(`${stop.name}：打卡评价为「踩坑」`);
+      pitfalls.push(`${stop.name}：这次的体验不太好`);
     }
 
     visitedItems.push({
@@ -120,7 +134,7 @@ export function summarizeReviewJourney(routebook, stops = [], latestByStop = new
   const visitedCount = visitedItems.length;
   const isComplete = !fallbackPreview && visitedCount >= Math.max(1, totalStops - skippedNames.length);
   const isPartialProgress = !fallbackPreview && !isComplete;
-  const progressLabel = fallbackPreview ? '行程计划草稿' : isPartialProgress ? `阶段记录（已打卡 ${visitedCount}/${totalStops} 站）` : '旅程回顾';
+  const progressLabel = fallbackPreview ? '行程计划' : isPartialProgress ? `旅行中 · 已打卡 ${visitedCount}/${totalStops} 站` : '行程回顾';
 
   return {
     city,
@@ -154,59 +168,53 @@ export function buildXiaohongshuNote(routebook, stops = [], latestByStop = new M
   const { city, dayCount, visitedCount, totalStops, isPartialProgress, effectiveStops, worthNames, pitfalls, skippedNames, totalCostText, fallbackPreview } =
     info;
 
-  const tags = [
-    `#${city}旅行`,
-    `#${city}旅游攻略`,
-    dayCount > 1 ? `#${city}${dayCount}天${Math.max(1, dayCount - 1)}晚` : `#${city}一日游`,
-    '#周末去哪儿',
-    '#城市漫游',
-    '#不绕路路书'
-  ];
+  const tags = [`#${city}旅行`, `#${city}旅游攻略`, dayCount > 1 ? `#${city}自由行` : `#${city}一日游`, '#周末去哪儿', '#城市漫游', '#不绕路路书'];
+
+  const tripTitlePrefix = city === '旅行' ? '旅行中' : `${city}旅行中`;
+  const progressHeadline = fallbackPreview
+    ? `${city} ${dayCount} 天行程计划`
+    : isPartialProgress
+      ? `${tripTitlePrefix}｜已打卡 ${visitedCount}/${totalStops} 站`
+      : '';
+  const skippedLine = skippedNames.length ? `这次没去 ${skippedNames.join('、')}。` : '';
+  const tipSection = pitfalls.length ? `去之前留意一下\n${pitfalls.map((tip) => `• ${tip}`).join('\n')}` : '';
+  const costLine = totalCostText ? `已记花费${totalCostText}。` : '';
 
   if (style === 'vibe') {
-    const headline = !info.isComplete
-      ? `${city}顺路路线单｜${info.progressLabel}`
-      : worthNames.length > 0
-        ? `${city}${dayCount > 1 ? `${dayCount}日` : '半日'}慢走记录｜最喜欢${worthNames.slice(0, 2).join('和')}`
-        : `${city}${dayCount > 1 ? `${dayCount}日` : '一日'}散步随笔｜不赶场把顺路的风景走完`;
-
+    const headline =
+      progressHeadline ||
+      (worthNames.length ? `${city}随记｜${worthNames.slice(0, 2).join('和')}值得去` : `在${city}逛了${dayCount === 1 ? '一天' : ` ${dayCount} 天`}`);
     const intro = fallbackPreview
-      ? `这份${city} ${dayCount} 天行程计划草稿，按游览顺序列出想去的地方。`
+      ? effectiveStops.length
+        ? `这次去${city}，想按这个顺序逛。`
+        : ''
       : isPartialProgress
-        ? `正在走这趟${city}路线，目前已打卡 ${visitedCount}/${totalStops} 站${totalCostText ? `，已记花费${totalCostText}` : ''}。先把走过的真实体验记下来，后续站点边逛边补。`
-        : `刚走完这趟${city}路线，一共打卡了 ${visitedCount}/${totalStops} 站${totalCostText ? `，记录花费${totalCostText}` : ''}。`;
+        ? `还在${city}，先写写去过的地方。${costLine}`
+        : `这趟去了 ${visitedCount} 个地方。${costLine}`;
 
     const paragraphs = effectiveStops.map((item) => {
       const details = [
-        item.crowd ? `现场人流${item.crowd}` : '',
-        item.queue ? (item.queue === '0 分钟' ? '基本不用排队' : `排队约${item.queue}`) : '',
-        item.cost ? `花费 ${item.cost}` : ''
+        crowdDescription(item.crowd),
+        queueDescription(item.queue, true),
+        item.cost ? (item.cost === '免费' ? '免费' : `花费 ${item.cost}`) : ''
       ].filter(Boolean);
       const mood = item.comment || (fallbackPreview && item.stay ? `计划停留 ${item.stay}` : '');
-      return `📍 ${item.name}${item.time ? `（${item.time}）` : ''}${mood ? `\n${mood}` : ''}${details.length ? `（${details.join(' · ')}）` : ''}`;
+      return [`📍 ${item.name}${item.time ? `（${plannedTime(item.time)}）` : ''}`, mood, details.join(' · ')].filter(Boolean).join('\n');
     });
 
-    const routeLine = effectiveStops.length ? `🗺️ 顺路动线：${effectiveStops.map((s) => s.name).join(' → ')}` : '';
-    const pitfallBlock = pitfalls.length ? `\n💡 实测小提醒：\n${pitfalls.map((p) => `- ${p}`).join('\n')}` : '';
+    const routeLine = effectiveStops.length > 1 ? `🗺️ 这趟怎么走：${effectiveStops.map((s) => s.name).join(' → ')}` : '';
 
-    const fullText = [headline, '', intro, '', ...paragraphs, '', routeLine + pitfallBlock, '', tags.join(' ')].join('\n');
+    const fullText = [headline, intro, ...paragraphs, routeLine, skippedLine, tipSection, tags.join(' ')].filter(Boolean).join('\n\n');
     return { headline, fullText, tags, fallbackPreview, isPartialProgress };
   }
 
-  // 默认：实用干货版（保姆级时间轴 + 排队花费实测 + 避坑清单）
-  const headline = fallbackPreview
-    ? `${city} ${dayCount} 天顺路路线单｜行程计划草稿`
-    : isPartialProgress
-      ? `${city} ${dayCount} 天｜${info.progressLabel}`
-      : `${city}${dayCount > 1 ? ` ${dayCount} 天` : '一日'}不绕路实测｜走完 ${visitedCount} 站附排队与避坑`;
-
-  const summaryLines = [
-    fallbackPreview
-      ? `这份${city}行程计划草稿列出 ${effectiveStops.length} 站，时间和停留时长供出发前参考。`
-      : isPartialProgress
-        ? `正在按路书逛${city}，目前打卡 ${visitedCount}/${totalStops} 站${totalCostText ? `，已记花费${totalCostText}` : ''}${worthNames.length ? `，目前很推荐：${worthNames.slice(0, 3).join('、')}` : ''}。`
-        : `刚按路书实测走完${city}，打卡 ${visitedCount}/${totalStops} 站${totalCostText ? `，实记花费${totalCostText}` : ''}${worthNames.length ? `，亲测最值得去：${worthNames.slice(0, 3).join('、')}` : ''}。`
-  ];
+  const headline = progressHeadline || `${city}${dayCount > 1 ? ` ${dayCount} 天行程` : '一日游'}｜我去了这 ${visitedCount} 个地方`;
+  const intro = [
+    fallbackPreview && effectiveStops.length ? `先把想去的 ${effectiveStops.length} 个地方列出来，时间可以再调整。` : '',
+    isPartialProgress ? '先记下去过的地方，剩下的边逛边补。' : '',
+    worthNames.length ? `我觉得${worthNames.slice(0, 3).join('、')}值得去。` : '',
+    costLine
+  ].join('');
 
   const groupedDays = [...new Set(effectiveStops.map((s) => s.day || 'Day 1'))];
   const dayBlocks = groupedDays.map((day) => {
@@ -214,24 +222,18 @@ export function buildXiaohongshuNote(routebook, stops = [], latestByStop = new M
     const lines = dayItems.map((item, idx) => {
       const meta = [
         item.worth === '值得' ? '推荐' : item.worth === '踩坑' ? '慎去' : '',
-        item.crowd ? `人流${item.crowd}` : '',
-        item.queue ? (item.queue === '0 分钟' ? '免排队' : `排${item.queue}`) : '',
+        crowdDescription(item.crowd),
+        queueDescription(item.queue),
         item.cost || '',
-        item.stay ? `建议留${item.stay}` : ''
+        item.stay ? `建议留 ${item.stay}` : ''
       ].filter(Boolean);
       const commentLine = item.comment ? `\n   ↳ ${item.comment}` : '';
-      return `${idx + 1}. ${item.time ? `${item.time} ` : ''}${item.name}${meta.length ? `（${meta.join('｜')}）` : ''}${commentLine}`;
+      return `${idx + 1}. ${item.time ? `${plannedTime(item.time)} ` : ''}${item.name}${meta.length ? `（${meta.join('｜')}）` : ''}${commentLine}`;
     });
-    return `【${day}】\n${lines.join('\n')}`;
+    return `【${String(day).replace(/^Day\s*(\d+)$/i, '第 $1 天')}】\n${lines.join('\n')}`;
   });
 
-  const tips = [...pitfalls];
-  if (!fallbackPreview && skippedNames.length) {
-    tips.push(`已跳过「${skippedNames.join('、')}」`);
-  }
-  const tipSection = tips.length ? `\n📌 实测避坑与建议\n${tips.map((t) => `• ${t}`).join('\n')}` : '';
-
-  const fullText = [headline, '', ...summaryLines, '', ...dayBlocks, tipSection, '', tags.join(' ')].filter((v) => v !== undefined).join('\n');
+  const fullText = [headline, intro, ...dayBlocks, skippedLine, tipSection, tags.join(' ')].filter(Boolean).join('\n\n');
   return { headline, fullText, tags, fallbackPreview, isPartialProgress };
 }
 
@@ -446,6 +448,14 @@ function reviewCardTitle(info) {
   return info.isComplete ? info.title : `${info.city} · ${info.progressLabel}`;
 }
 
+function reviewQrCopy(shareUrl, isFallbackHome) {
+  if (isFallbackHome || !shareUrl || shareUrl === '/' || /^https?:\/\/[^/]+\/?$/.test(shareUrl)) {
+    return { title: '扫码访问可信路书', detail: '安排每天的行程，查看预约提醒和导航入口。' };
+  }
+  if (shareUrl.includes('/review')) return { title: '扫码看这趟旅行', detail: '看看每一站的打卡记录。' };
+  return { title: '扫码查看完整路书', detail: '查看每天的行程、预约提醒和导航入口。' };
+}
+
 /**
  * 渲染 1080px 高清「旅程回顾游记长图海报」（自动拼入打卡照片 + 底部真二维码，返回 PNG Blob + DataURL）。
  * @param {any} routebook
@@ -498,7 +508,7 @@ export async function renderReviewPoster(
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillText(info.fallbackPreview ? '可信路书 · 顺路路线单' : '可信路书 · 旅途打卡', PAD + 24, 85);
+  ctx.fillText(info.fallbackPreview ? '可信路书 · 行程计划' : '可信路书 · 旅途打卡', PAD + 24, 85);
 
   // 标题（最多 2 行）
   ctx.font = '900 54px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
@@ -513,8 +523,8 @@ export async function renderReviewPoster(
   const statPills = [
     info.fallbackPreview ? `计划 ${info.totalStops - info.skippedNames.length} 站` : `已打卡 ${info.visitedCount}/${info.totalStops} 站`,
     info.worthNames.length ? `推荐 ${info.worthNames.length} 处` : `${info.dayCount} 天行程`,
-    info.totalCostText ? `实记花费 ${info.totalCostText}` : '按片区顺路编排'
-  ];
+    info.totalCostText ? `打卡花费${info.totalCostText}` : ''
+  ].filter(Boolean);
   let pillX = PAD;
   const pillY = HEADER_H - 78;
   ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
@@ -534,7 +544,7 @@ export async function renderReviewPoster(
     y += drawPhotoCollage(ctx, photoItems, PAD, y, CARD_W);
   }
 
-  // 站点实测卡片列表
+  // 每站的打卡记录或行程计划
   shownStops.forEach((item, idx) => {
     ctx.fillStyle = '#ffffff';
     roundRect(ctx, PAD, y, CARD_W, ROW_H - 18, 24);
@@ -553,7 +563,7 @@ export async function renderReviewPoster(
     // 站名与时间
     ctx.fillStyle = '#18181b';
     ctx.font = '800 32px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    const stopHead = `${item.day} ${item.time ? `${item.time} · ` : ''}${item.name}`;
+    const stopHead = `${item.day} ${item.time ? `${plannedTime(item.time)} · ` : ''}${item.name}`;
     ctx.fillText(wrapLines(ctx, stopHead, CARD_W - 240, 1)[0] || item.name, PAD + 84, y + 56);
 
     // 右上评价胶囊
@@ -567,12 +577,7 @@ export async function renderReviewPoster(
     ctx.fillText(badgeLabel, PAD + CARD_W - bw - 8, y + 53);
 
     // 副标题体验或花费
-    const subParts = [
-      item.crowd ? `人流${item.crowd}` : '',
-      item.queue ? (item.queue === '0 分钟' ? '免排队' : `排${item.queue}`) : '',
-      item.cost || '',
-      item.comment || item.area || '按相邻片区顺路游览'
-    ].filter(Boolean);
+    const subParts = [crowdDescription(item.crowd), queueDescription(item.queue), item.cost, item.comment || item.area].filter(Boolean);
     ctx.fillStyle = '#52525b';
     ctx.font = '500 25px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
     const subLine = wrapLines(ctx, subParts.join(' · '), CARD_W - 110, 1)[0] || '';
@@ -588,7 +593,7 @@ export async function renderReviewPoster(
     ctx.fill();
     ctx.fillStyle = '#784c06';
     ctx.font = '800 26px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.fillText('实测避坑提醒', PAD + 28, y + 46);
+    ctx.fillText('去之前留意一下', PAD + 28, y + 46);
     ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
     const pitLines = wrapLines(ctx, info.pitfalls.slice(0, 2).join('；'), CARD_W - 56, 2);
     pitLines.forEach((line, i) => {
@@ -597,20 +602,21 @@ export async function renderReviewPoster(
     y += PITFALL_H;
   }
 
-  // 底部扫码同款路书区
+  // 底部扫码区
+  const qrCopy = reviewQrCopy(shareUrl, isFallbackHome);
   ctx.fillStyle = '#ffffff';
   roundRect(ctx, PAD, y + 12, CARD_W, FOOTER_H - 52, 28);
   ctx.fill();
 
   ctx.fillStyle = '#18181b';
   ctx.font = '800 32px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillText(isFallbackHome || !shareUrl ? '扫码访问可信路书' : '扫码查看同款顺路路书', PAD + 36, y + 84);
+  ctx.fillText(qrCopy.title, PAD + 36, y + 84);
   ctx.fillStyle = '#52525b';
   ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillText('规划每日路线，查看预约提醒和导航入口', PAD + 36, y + 130);
+  ctx.fillText(qrCopy.detail, PAD + 36, y + 130);
   ctx.fillStyle = '#71717a';
   ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillText('开放时间与预约安排以官方公告为准', PAD + 36, y + 172);
+  ctx.fillText('开放时间与预约安排以官方公告为准。', PAD + 36, y + 172);
 
   drawQrOnCanvas(ctx, qrTarget, PAD + CARD_W - 196, y + 28, 168);
 
@@ -675,7 +681,7 @@ export async function renderReviewSlideCards(
     ctx.fill();
     ctx.fillStyle = '#18181b';
     ctx.font = '800 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.fillText(`${info.dayCount} 天 · ${info.fallbackPreview ? '顺路路线单' : '旅途打卡'}`, PAD + 24, 101);
+    ctx.fillText(`${info.dayCount} 天 · ${info.fallbackPreview ? '行程计划' : '旅途打卡'}`, PAD + 24, 101);
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 58px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
@@ -700,7 +706,7 @@ export async function renderReviewSlideCards(
       const sy = bodyY + 112 + idx * 72;
       ctx.fillStyle = '#18181b';
       ctx.font = '800 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      const line = `${idx + 1}. ${s.time ? `${s.time} ` : ''}${s.name}`;
+      const line = `${idx + 1}. ${s.time ? `${plannedTime(s.time)} ` : ''}${s.name}`;
       ctx.fillText(wrapLines(ctx, line, CARD_W - 220, 1)[0] || s.name, PAD + 36, sy);
       const tag = s.worth || s.cost || s.stay || '';
       if (tag) {
@@ -717,10 +723,11 @@ export async function renderReviewSlideCards(
     ctx.fill();
     ctx.fillStyle = '#18181b';
     ctx.font = '800 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.fillText(isFallbackHome || !shareUrl ? '扫码访问可信路书' : '扫码看同款顺路路书', PAD + 32, footerY + 72);
+    const qrCopy = reviewQrCopy(shareUrl, isFallbackHome);
+    ctx.fillText(qrCopy.title, PAD + 32, footerY + 72);
     ctx.fillStyle = '#71717a';
     ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.fillText('规划每日路线，查看预约提醒和导航入口', PAD + 32, footerY + 114);
+    ctx.fillText(qrCopy.detail, PAD + 32, footerY + 114);
     drawQrOnCanvas(ctx, qrTarget, PAD + CARD_W - 156, footerY + 16, 136);
 
     const out = await canvasToPngOutput(canvas, '封面图卡生成失败');
@@ -779,7 +786,7 @@ export async function renderReviewSlideCards(
       ctx.fillText(wrapLines(ctx, item.name, CARD_W - 80, 2)[0] || item.name, PAD + 40, 250);
       ctx.fillStyle = 'rgba(255,255,255,0.78)';
       ctx.font = '600 28px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      ctx.fillText([item.day, item.time, item.area].filter(Boolean).join(' · '), PAD + 40, 326);
+      ctx.fillText([item.day, plannedTime(item.time), item.area].filter(Boolean).join(' · '), PAD + 40, 326);
       cardTop = 488;
     }
 
@@ -792,9 +799,9 @@ export async function renderReviewSlideCards(
     ctx.fillText(wrapLines(ctx, `📍 ${item.name}`, CARD_W - 80, 1)[0] || item.name, PAD + 40, cardTop + 76);
 
     const chips = [
-      [item.day, item.time].filter(Boolean).join(' '),
+      [item.day, plannedTime(item.time)].filter(Boolean).join(' '),
       item.worth ? `评价：${item.worth}` : '',
-      item.queue ? (item.queue === '0 分钟' ? '免排队' : `排队 ${item.queue}`) : '',
+      queueDescription(item.queue),
       item.cost ? `花费 ${item.cost}` : ''
     ].filter(Boolean);
     let cx = PAD + 40;

@@ -14,7 +14,8 @@ export default function RouteStats({ routebook, trust, trustState }) {
   const aiWeight = Math.round((routebook.trustMeta?.aiWeight ?? 1) * 100);
   const feedbackWeight = Math.round((routebook.trustMeta?.feedbackWeight ?? 0) * 100);
   const corrections = Number(feedback.correctionCount) || 0;
-  const version = Number(routebook.version);
+  const countsVisits = routebook.trustMeta?.sampleCount == null && feedback.validArrivalCount != null;
+  const checkins = countsVisits ? `到场打卡 ${samples} 次` : `已有 ${samples} 人到场打卡`;
   const latest = formatVerifiedDate(trust.latestVerifiedAt);
 
   if (trial || trustState.tone !== 'verified') {
@@ -22,15 +23,15 @@ export default function RouteStats({ routebook, trust, trustState }) {
       <section aria-label="路线可信度" className="mt-6 lg:mt-7">
         <details className="group rounded-card border border-line bg-canvas/80 px-3.5 py-1 text-meta leading-snug text-ink-2 sm:px-4">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
-            <span>{trial ? 'AI 草稿 · 出发前请确认' : '暂无评分 · 走过的人打卡后显示'}</span>
+            <span>{trial ? 'AI 草稿 · 出发前请确认' : '暂无评分 · 满 3 人到场打卡后显示'}</span>
             <span className="shrink-0 text-meta font-semibold text-muted group-open:hidden">展开说明</span>
             <span className="hidden shrink-0 text-meta font-semibold text-muted group-open:inline">收起</span>
           </summary>
           <div className="pb-2.5 text-meta leading-relaxed text-ink-2">
             <p>
               {trial
-                ? '地点、营业时间和路线都还没人实地确认。出发前看一眼标黄的地方；去过的人打卡后，这里会显示评分。'
-                : `还没人走过 · 暂无评分。${trust.sampleProgressText || '多几个人打卡后会显示评分'}。纠错 ${corrections} 条${Number.isInteger(version) && corrections ? ` · 已合并进 v${version}` : ''}。`}
+                ? '地点、营业时间和路线还需确认。出发前请再看一眼标黄的地方。'
+                : `${samples ? checkins : '还没有人到场打卡'}。收到 ${corrections} 条纠错反馈。`}
             </p>
           </div>
         </details>
@@ -60,9 +61,12 @@ export default function RouteStats({ routebook, trust, trustState }) {
         </small>
       </Tile>
       <Tile className="text-success-ink" icon={CircleCheckBig}>
-        <span className="num block text-display-sm leading-tight sm:text-display">{samples}</span>
-        <span className="text-sm font-semibold">人到达核对</span>
-        <small className="mt-0.5 block text-meta text-muted">{samples ? `最近 ${latest}` : '还没有人打卡'}</small>
+        <span className="num block text-display-sm leading-tight sm:text-display">
+          {samples}
+          {countsVisits && <small className="text-copy"> 次</small>}
+        </span>
+        <span className="text-sm font-semibold">{countsVisits ? '到场打卡' : '人到场打卡'}</span>
+        <small className="mt-0.5 block text-meta text-muted">{trust.latestVerifiedAt ? `最近 ${latest}` : '最近打卡时间待确认'}</small>
       </Tile>
       <Tile className="text-info-ink" icon={ThumbsUp}>
         {samples ? (
@@ -74,9 +78,12 @@ export default function RouteStats({ routebook, trust, trustState }) {
         <small className="mt-0.5 block text-meta text-muted">{samples ? `${Number(feedback.pitfallCount) || 0} 次踩坑反馈` : '有人走过后显示'}</small>
       </Tile>
       <Tile className="text-warn-ink" icon={PenLine}>
-        <span className="num block text-display-sm leading-tight sm:text-display">{corrections}</span>
-        <span className="text-sm font-semibold">条纠错</span>
-        <small className="mt-0.5 block text-meta text-muted">{corrections && Number.isInteger(version) ? `已合并进 v${version}` : '发现不对可以纠错'}</small>
+        <span className="num block text-display-sm leading-tight sm:text-display">
+          <span className="sr-only">收到 </span>
+          {corrections}
+        </span>
+        <span className="text-sm font-semibold">条纠错反馈</span>
+        <small className="mt-0.5 block text-meta text-muted">发现不对可以纠错</small>
       </Tile>
     </div>
   );

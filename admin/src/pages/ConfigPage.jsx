@@ -50,7 +50,7 @@ export default function ConfigPage({ admin }) {
     versions.reload();
   };
   return (
-    <Page title="配置" description="这里改的会覆盖服务器默认值，几秒内生效，每次保存都能一键恢复。">
+    <Page title="配置" description="保存后，新配置会覆盖相应的默认值，几秒内生效。管理员可在「版本历史」中填写原因，恢复到已保存的版本。">
       {config.error && <Notice tone="error">{config.error}</Notice>}
       {config.data && (
         <>
@@ -399,11 +399,7 @@ function ConfigEditor({ data, canWrite, admin, onSaved }) {
       {canWrite && (
         <Card title="保存改动" className="sticky bottom-0 z-10 max-h-[70vh] overflow-auto shadow-lg">
           {!dirty && <p className="text-sm text-muted">还没有改动。</p>}
-          {failedTiers.length > 0 && (
-            <Notice tone="warn">
-              改了{failedTiers.map((t) => (t === 'fast' ? '「轻快」' : '「细品」')).join('、')}的模型设置：保存前先点下面的「试跑」，通过后才能保存。
-            </Notice>
-          )}
+          {failedTiers.length > 0 && <Notice tone="warn">请先试跑修改过的模型。同一份配置的试跑结果 10 分钟内有效。</Notice>}
           {dirty && (
             <div className="space-y-3">
               <Button onClick={preview}>预览改动（改前 → 改后）</Button>
@@ -425,7 +421,7 @@ function ConfigEditor({ data, canWrite, admin, onSaved }) {
                   {testRuns[tier] && (
                     <span role="status" className={testRuns[tier].ok ? 'text-success-ink' : 'text-danger'}>
                       {testRuns[tier].ok
-                        ? `通过，用时 ${testRuns[tier].durationMs}ms，花费 ${testRuns[tier].cost ? `$${testRuns[tier].cost.amount}` : '未知（模型没填单价）'}，本小时还能试 ${testRuns[tier].remainingThisHour} 次`
+                        ? `通过，用时 ${testRuns[tier].durationMs} ms，花费 ${testRuns[tier].cost ? `$${testRuns[tier].cost.amount}` : '未知（模型没填单价）'}，本小时还能试 ${testRuns[tier].remainingThisHour} 次`
                         : `失败：${testRuns[tier].error}`}
                     </span>
                   )}
@@ -434,7 +430,7 @@ function ConfigEditor({ data, canWrite, admin, onSaved }) {
               {failedTiers.length > 0 && admin.role === 'admin' && (
                 <label className="flex items-center gap-2 text-sm text-warn-ink">
                   <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
-                  试跑没通过也要保存（只有管理员能这样做，会记入审计）
+                  未通过试跑，仍要保存（仅管理员可操作，需填写原因并记入审计）
                 </label>
               )}
               {twoSourceOff && (
@@ -468,7 +464,9 @@ function ConfigEditor({ data, canWrite, admin, onSaved }) {
                   return text;
                 }}
               />
-              {failedTiers.length > 0 && !force && <p className="text-sm text-muted">改了模型或模型密钥，需要先试跑通过才能保存。</p>}
+              {failedTiers.length > 0 && !force && (
+                <p className="text-sm text-muted">{failedTiers.map((t) => (t === 'fast' ? '「轻快」' : '「细品」')).join('、')}还没通过试跑。</p>
+              )}
             </div>
           )}
           {message && <Notice tone={message.tone}>{message.text}</Notice>}

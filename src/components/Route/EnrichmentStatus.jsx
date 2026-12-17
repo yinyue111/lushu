@@ -4,8 +4,8 @@ import { cn } from '../ui/cn';
 
 function etaText(seconds) {
   if (!seconds) return '一般要 2–8 分钟';
-  if (seconds < 60) return '大约还要不到 1 分钟';
-  return `大约还要 ${Math.round(seconds / 60)} 分钟`;
+  if (seconds < 60) return '还要不到 1 分钟';
+  return `还要约 ${Math.round(seconds / 60)} 分钟`;
 }
 
 /** 核对进度和结果：在等什么、大概多久、查完不用刷新就提示。 */

@@ -4,7 +4,7 @@ import { amapNameSearchUrl, isNavigableCoordinate } from './coordinates.js';
 import { costDisplay, unifyPendingWording } from './cost.js';
 
 export const CONFIRM_GROUPS = [
-  { kind: 'reservation', label: '要预约' },
+  { kind: 'reservation', label: '预约提醒' },
   { kind: 'price', label: '门票 / 价格' },
   { kind: 'hours', label: '开放时间' },
   { kind: 'position', label: '位置' },
@@ -42,7 +42,7 @@ export function confirmItemsForStop(stop, { city = '', checked = {} } = {}) {
   };
 
   if (!isNavigableCoordinate(stop)) {
-    add('position', '位置没核准', '地图上没找到准确位置，别直接导航', { label: '在高德按名字搜', url: amapNameSearchUrl(stop, cityName) });
+    add('position', '位置待确认', '还没找到准确位置，暂时不能直接导航。', { label: '去高德搜索', url: amapNameSearchUrl(stop, cityName) });
   }
   if (/预约/.test(notes) && !NEGATED_RESERVATION.test(notes)) {
     const unsure =
@@ -54,7 +54,12 @@ export function confirmItemsForStop(stop, { city = '', checked = {} } = {}) {
   }
   const price = costDisplay(stop);
   if (price.pending && !checked.price) {
-    add('price', '门票 / 价格', price.aiNote || '还没查到有来源的价格', { label: '搜官方票价', url: webSearch(`${queryTarget} 门票 官网`) });
+    const unit = stop.costInfo?.unit || stop.verifiedPrice?.costInfo?.unit;
+    const ticket = unit ? unit === 'ticket' : /门票|船票|票价/.test(`${stop.cost ?? ''} ${notes}`);
+    add('price', ticket ? '门票' : '价格', price.aiNote || '还没查到可靠的价格。', {
+      label: ticket ? '查官方票价' : '查价格',
+      url: webSearch(`${queryTarget} ${ticket ? '门票 官网' : '价格'}`)
+    });
   }
   if (!checked.hours && /(开放|营业)时间|闭馆|休息日|几点/.test(notes)) {
     add('hours', '开放时间', take(/(开放|营业)时间|闭馆|休息日|几点/) || '出发当天看一眼，节假日可能调整', {

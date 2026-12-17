@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Camera, Copy, Route, ShieldCheck, ShieldQuestion, Ticket } from 'lucide-react';
 import { getCreatorProfile } from '../../lib/api';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { getRouteTrustBadgeState } from '../../lib/trust';
 import { publishStatusLabel, sourceAuthorizationLabel } from '../ui/labels';
 import { Button } from '../ui/button';
@@ -23,7 +24,8 @@ export default function CreatorPage({ creatorId, viewerProfileId = '', onBack, o
         if (!ctrl.signal.aborted) setState({ loading: false, error: '', data: data.profile });
       })
       .catch((error) => {
-        if (!ctrl.signal.aborted) setState({ loading: false, error: error.message, data: null });
+        if (!ctrl.signal.aborted)
+          setState({ loading: false, error: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时没能加载作者信息，请稍后再试。', data: null });
       });
     return () => ctrl.abort();
   }, [creatorId]);
@@ -58,7 +60,7 @@ export default function CreatorPage({ creatorId, viewerProfileId = '', onBack, o
             <Route className="size-6" aria-hidden="true" />
           </span>
           <h1 className="mt-3 text-xl font-extrabold">作者主页暂时打不开</h1>
-          <p className="mt-1 text-sm text-muted">{state.error || '作者不存在，或者还没发布路线'}</p>
+          <p className="mt-1 text-sm text-muted">{state.error || '作者不存在，或者还没发布路线。'}</p>
           <Button variant="outline" className="mt-4" onClick={onBack}>
             <ArrowLeft /> 返回
           </Button>
@@ -107,14 +109,14 @@ export default function CreatorPage({ creatorId, viewerProfileId = '', onBack, o
                   设个昵称，分享时会显示
                 </a>
               )}
-              <p className="mt-1 max-w-xl text-copy text-white/90">{creator.bio || 'TA 公开的路线都在这里，附带别人保存、复制和打卡的次数。'}</p>
+              <p className="mt-1 max-w-xl text-copy text-white/90">{creator.bio || '这里收录了这位作者公开的路线。'}</p>
             </div>
           </div>
           <dl className={cn('mt-6 grid grid-cols-3 gap-2.5 lg:max-w-3xl', stats.clickCount > 0 && 'grid-cols-2 sm:grid-cols-4')}>
             <Stat icon={Route} label="公开路线" value={stats.routebookCount ?? visibleRoutebooks.length} />
             <Stat icon={Copy} label="被复制" value={stats.copyCount ?? 0} />
             <Stat icon={Camera} label="有效打卡" value={stats.validCheckins ?? 0} />
-            {stats.clickCount > 0 && <Stat icon={Ticket} label="商品点击" value={stats.clickCount} />}
+            {stats.clickCount > 0 && <Stat icon={Ticket} label="商品查看" value={stats.clickCount} />}
           </dl>
         </div>
       </section>
@@ -127,7 +129,7 @@ export default function CreatorPage({ creatorId, viewerProfileId = '', onBack, o
               className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${verifiedAverage === null ? 'bg-sky-soft text-sky-ink' : 'bg-success-soft text-success-ink'}`}
             >
               {verifiedAverage === null ? <ShieldQuestion className="size-3.5" aria-hidden="true" /> : <ShieldCheck className="size-3.5" aria-hidden="true" />}
-              {verifiedAverage === null ? '还没人走过，暂无均分' : `真实可信均分 ${verifiedAverage}`}
+              {verifiedAverage === null ? '暂无评分' : `平均可信分 ${verifiedAverage}`}
             </span>
           }
         />
@@ -145,7 +147,7 @@ export default function CreatorPage({ creatorId, viewerProfileId = '', onBack, o
                       <Route /> 看路书
                     </Button>
                     <Button size="sm" variant="ghost" className="text-sky-ink" onClick={() => onCustomize(book)}>
-                      生成我的定制版
+                      改成我的
                     </Button>
                   </>
                 }

@@ -119,7 +119,7 @@ async function deepFailure(page, label) {
   await page.getByText('细品', { exact: true }).click();
   await page.getByRole('button', { name: '生成路书' }).last().click();
   await page.getByRole('button', { name: '用轻快重试' }).waitFor({ timeout: 60000 });
-  await page.getByText('「细品」的模型这次没响应').first().waitFor();
+  await page.getByText('「细品」这次没排出来').first().waitFor();
   await axe(page, `deep-failure${VARIANT}-${label}`);
   await shot(page, `30-deep-failure${VARIANT}-${label}`);
   if (VARIANT) return;
@@ -138,14 +138,14 @@ async function deepFailure(page, label) {
 
 async function reportFlow(page, label, factText) {
   await page.goto(`${BASE}/route/e2e-rb-c`);
-  await page.getByText(/本次由备用模型生成/).waitFor();
+  await page.getByText(/暂时用不了，这次自动换了/).waitFor();
   const fact = page.locator('li', { hasText: factText }).last();
   await fact.getByText(factText).first().click();
-  await fact.getByRole('button', { name: '这条不对，报告有误' }).click();
+  await fact.getByRole('button', { name: '反馈有误' }).click();
   await fact.getByLabel(/哪里不对/).fill('E2E：现场看到的不一样');
   await shot(page, `31-report-note-${label}`);
   await fact.getByRole('button', { name: '提交反馈' }).click();
-  await fact.getByText(/已收到你的反馈（回执号/).waitFor();
+  await fact.getByText(/已收到你的反馈/).waitFor();
   await fact.getByText('已反馈待复核').first().waitFor();
   await axe(page, `report-receipt-${label}`);
   await shot(page, `32-report-receipt-${label}`);
@@ -156,7 +156,7 @@ async function reportedVerified(page, label) {
   const fact = page.locator('li', { hasText: 'E2E 核实值' }).last();
   const summary = fact.locator('summary').first();
   await summary.getByText('已反馈待复核').waitFor();
-  await summary.getByText('当前显示的是上次人工核实的值', { exact: false }).waitFor();
+  await summary.getByText('上次由人工核实', { exact: false }).waitFor();
   if (/人工核实门票|· 人工核实 ·/.test(await summary.textContent())) failures.push(`${label}: reported value still marked 人工核实`);
   await axe(page, `reported-verified-${label}`);
   await summary.scrollIntoViewIfNeeded();

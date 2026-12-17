@@ -158,10 +158,10 @@ export function StepCity({ cityQuery, setCityQuery, citySuggestions, commitCity,
       </div>
       {cityClosed ? (
         <Notice className="mt-5" tone="warn" role="status">
-          内测期间先开放江浙沪的城市（上海、江苏、浙江），{cityQuery.trim()}暂时还不能生成。
+          目前先开放江浙沪城市（上海、江苏、浙江），{cityQuery.trim()}暂时还不能生成路书。
         </Notice>
       ) : (
-        !isTrustedCity && <Notice className="mt-5">{city} 暂时只能生成 AI 草稿：这座城市还没有核对过的地点资料，地点、营业时间和导航出发前要自己确认。</Notice>
+        !isTrustedCity && <Notice className="mt-5">可以先生成一份{city}的 AI 草稿。地点、营业时间和导航位置，出发前请再核对。</Notice>
       )}
     </section>
   );
@@ -200,14 +200,14 @@ export function StepGuide(props) {
   const hasWrapperNoise = hasShareCommandWrapper(guide);
   return (
     <section>
-      <StepTitle title="把攻略和收藏丢进来" sub={`准备去${city}？粘贴小红书、抖音分享口令、公开链接、攻略正文或地点，也可上传笔记截图。`} />
+      <StepTitle title="导入攻略和收藏" sub={`写下在${city}想去的地方，也可以上传攻略截图。`} />
       <label className="sr-only" htmlFor="builder-guide">
         攻略链接、正文摘要或收藏地点
       </label>
       <textarea
         id="builder-guide"
         className={cn(inputClass, 'min-h-36')}
-        placeholder="直接粘贴小红书 / 抖音分享口令、公开链接、攻略正文或想去的地点。支持连贴多条拼成一条路线。"
+        placeholder="粘贴小红书、抖音分享口令、链接或正文，可以贴多条"
         value={guide}
         onChange={(e) => setGuide(e.target.value)}
         onPaste={(e) => {
@@ -269,7 +269,7 @@ export function StepGuide(props) {
                 onClick={() => props.onSwitchCity(mentioned)}
                 className="inline-flex min-h-9 items-center rounded-full bg-ink px-3 py-1 text-xs font-bold text-white hover:opacity-90 sm:min-h-0"
               >
-                一键切换到{mentioned}
+                切换到{mentioned}
               </button>
             )}
           </p>
@@ -307,13 +307,13 @@ export function StepGuide(props) {
             </span>
             <span>
               <strong className="block text-copy font-extrabold">公开链接分析</strong>
-              <span className="text-xs text-muted">不绕过登录墙，只读公开内容</span>
+              <span className="text-xs text-muted">只读取公开内容</span>
             </span>
           </div>
         )}
       </div>
       <p id="builder-upload-privacy" className="mt-2 text-xs leading-relaxed text-muted">
-        隐私提示：截图会上传到当前配置的第三方模型服务做文字识别。请先裁掉姓名、手机号、订单号、证件、精确定位等敏感信息；选择文件即表示同意。
+        隐私提示：截图会上传到第三方 AI 服务做文字识别。请先裁掉姓名、手机号、订单号、证件、精确定位等敏感信息；选择文件即表示同意。
       </p>
 
       {(urlsPendingImport.length > 0 || failedImportUrls.length > 0 || (importState.error && hasUrls)) && (
@@ -340,29 +340,30 @@ export function StepGuide(props) {
       )}
       {importState.sources.length > 0 && (
         <div className="mt-4 rounded-card border border-line bg-white p-4">
-          <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-            {importState.sources.length} 条来源已分析，来源预测均分 {average}；这个分数不代表真的有人去过
-          </p>
-          <div className="flex items-center justify-between gap-2">
-            <strong className="text-copy font-extrabold">已分析 {importState.sources.length} 条来源</strong>
-            <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold', TONES[sourcePredictionTone(average)])}>预测均分 {average}</span>
+          <div role="status" aria-live="polite" aria-atomic="true">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-copy font-extrabold">已查看 {importState.sources.length} 条链接</strong>
+              <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold', TONES[sourcePredictionTone(average)])}>攻略参考分 {average}</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">按攻略内容估算，和到场打卡的可信分分开算。</p>
           </div>
           <ul className="mt-2 divide-y divide-line">
             {importState.sources.map((s, i) => {
               const score = sourcePredictionValue(s);
+              const warning = sourceWarningCopy(s.warnings?.[0], s.status === 'fetched');
               return (
                 <li key={i} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                  <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', TONES[sourcePredictionTone(score)])}>来源预测 {score ?? '待计算'}</span>
+                  <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', TONES[sourcePredictionTone(score)])}>攻略参考分 {score ?? '待计算'}</span>
                   <span className="min-w-0 flex-1 text-ink-2">
                     {s.platform || '公开链接'} · {importStatusLabel(s.status, s.unavailableReason)} · {s.title?.slice(0, 30) || '标题待补充'}
                   </span>
-                  {s.warnings?.[0] && <small className="w-full text-xs text-lemon-ink">{s.warnings[0]}</small>}
+                  {s.status === 'fetched' && warning && <small className="w-full text-xs text-lemon-ink">{warning}</small>}
                   {s.status !== 'fetched' && (
                     <div
                       data-testid="source-restricted-fallback"
                       className="mt-1 flex w-full flex-wrap items-center justify-between gap-2 rounded-tile bg-sky-soft/70 px-3 py-2 text-xs text-ink"
                     >
-                      <span className="font-semibold text-sky-ink">该平台限制外部读取正文，换个方式一样能识别：</span>
+                      <span className="font-semibold text-sky-ink">{warning || '没读到攻略正文。可以上传截图、粘贴正文，或直接填写地点。'}</span>
                       <span className="flex flex-wrap gap-2">
                         <label
                           htmlFor="builder-screenshots"
@@ -371,7 +372,7 @@ export function StepGuide(props) {
                             'inline-flex cursor-pointer items-center gap-1 rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-white hover:opacity-90'
                           )}
                         >
-                          <ImageUp className="size-3.5" aria-hidden="true" /> 上传笔记截图识别
+                          <ImageUp className="size-3.5" aria-hidden="true" /> 上传截图
                         </label>
                         <button
                           type="button"
@@ -413,7 +414,7 @@ export function StepGuide(props) {
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-extrabold">确认要去的地点</h2>
           <span className="rounded-full bg-sky-soft px-2.5 py-0.5 text-xs font-bold text-sky-ink" role="status" aria-live="polite">
-            {includedCount > 0 ? `已选 ${includedCount} 个重点` : candidatePlaces.length > 0 ? `识别到 ${candidatePlaces.length} 个地点` : '可手动补充'}
+            {includedCount > 0 ? `已选 ${includedCount} 个地点` : candidatePlaces.length > 0 ? `识别到 ${candidatePlaces.length} 个地点` : '可手动补充'}
           </span>
         </div>
         <p className="mt-1 text-xs text-muted">默认标记为「顺路去」；点「必去」优先排入，点「不去」跳过该地点。</p>
@@ -432,9 +433,7 @@ export function StepGuide(props) {
                 addManualPlace();
               }
             }}
-            placeholder={`手动加一个，例如：${
-              { 杭州: '西湖、法喜寺', 上海: '武康路、外滩', 苏州: '拙政园、平江路', 南京: '中山陵、老门东' }[city] || '想去的景点、老街或餐馆'
-            }`}
+            placeholder="例如「法喜寺」"
           />
           <Button variant="dark" className="shrink-0" onClick={addManualPlace}>
             <Plus /> 添加
@@ -521,18 +520,26 @@ export function StepGuide(props) {
 
       {(ocrState.loading || ocrState.places.length > 0 || ocrState.warnings.length > 0) && (
         <div className="mt-4 rounded-card border border-line bg-white p-4" role="status" aria-live="polite" aria-atomic="true">
-          <p className="flex items-center gap-2 text-sm font-bold">
-            {ocrState.loading && <Loader2 className="size-4 animate-spin text-sky-ink" aria-hidden="true" />}
-            {ocrState.loading ? '正在识别截图里的地点、时间和价格…' : `截图识别完成：${ocrState.places.length} 个候选地点`}
-          </p>
-          <ul className="mt-2 grid gap-1.5">
-            {ocrState.places.slice(0, 6).map((place, i) => (
-              <li key={`${place.name}-${i}`} className="flex items-center gap-2 text-sm text-ink-2">
-                <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', TONES.warn)}>待核对</span>
-                {place.name} · {place.time || '时间待核对'} · {place.price || '价格待核对'}
-              </li>
-            ))}
-          </ul>
+          {ocrState.loading ? (
+            <p className="flex items-center gap-2 text-sm font-bold">
+              <Loader2 className="size-4 animate-spin text-sky-ink" aria-hidden="true" />
+              正在识别截图里的地点、时间和价格…
+            </p>
+          ) : (
+            ocrState.places.length > 0 && (
+              <>
+                <p className="text-sm font-bold">从截图中识别到 {ocrState.places.length} 个地点</p>
+                <ul className="mt-2 grid gap-1.5">
+                  {ocrState.places.slice(0, 6).map((place, i) => (
+                    <li key={`${place.name}-${i}`} className="flex items-center gap-2 text-sm text-ink-2">
+                      <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', TONES.warn)}>待核对</span>
+                      {place.name} · {place.time || '时间待核对'} · {place.price || '价格待核对'}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )
+          )}
           {ocrState.warnings.map((warning, i) => (
             <p key={i} className="mt-1.5 text-sm font-semibold text-lemon-ink">
               {warning}
@@ -621,9 +628,9 @@ export function StepPrefs({
           <div>
             <h3 id="builder-transit-window-title" className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
               <Train className="size-4 text-primary" aria-hidden="true" />
-              首末日到达与返程（选填）
+              到达和返程（选填）
             </h3>
-            <p className="mt-0.5 text-meta text-muted">坐高铁或飞机来回时填上，首日从车站顺路排起，末日留足去车站时间</p>
+            <p className="mt-0.5 text-meta text-muted">填好车次或航班的到达、返程时间，排路线时会尽量留出往返车站或机场的时间。</p>
           </div>
           {windowSummary && (
             <button
@@ -631,7 +638,7 @@ export function StepPrefs({
               onClick={() => setConstraints((p) => ({ ...p, arrivalTime: '', arrivalHub: '', departureTime: '', departureHub: '' }))}
               className="min-h-11 text-xs font-bold text-muted underline underline-offset-2 hover:text-ink sm:min-h-0"
             >
-              清空时间窗
+              清空到发信息
             </button>
           )}
         </div>
@@ -748,7 +755,7 @@ export function StepPrefs({
         <ToggleChips legend="节奏" options={options.tempos} {...pick('tempo')} />
         <div>
           <ToggleChips
-            legend="正餐与觅食"
+            legend="吃饭安排"
             options={options.mealPlans ?? MEAL_PLAN_OPTIONS}
             isActive={(v) => (constraints.mealPlan || DEFAULT_MEAL_PLAN) === v}
             onToggle={(v) => setConstraints((p) => ({ ...p, mealPlan: v }))}
@@ -757,7 +764,7 @@ export function StepPrefs({
             {(constraints.mealPlan || DEFAULT_MEAL_PLAN) === '留出正餐时段'
               ? '默认在 11:30–13:00 与 17:30–19:00 留出午晚餐缓冲，不跨饭点硬赶路。'
               : constraints.mealPlan === '顺路简餐'
-                ? '以街区小吃、茶歇咖啡顺路解决为主，缩短用餐留白。'
+                ? '沿途吃点小吃、喝杯咖啡，给游玩多留些时间。'
                 : '只排游览景点，正餐时间由你现场自由安排。'}
           </p>
         </div>
@@ -818,7 +825,7 @@ export function TripDateFields({ value = '', onChange, now = undefined }) {
   return (
     <fieldset className="flex flex-col gap-1.5">
       <legend className="text-meta font-semibold text-ink-2">出行日期</legend>
-      <p className="text-meta leading-snug text-muted">选上日期后，系统会自动替你排查周一闭馆与预约提前期</p>
+      <p className="text-meta leading-snug text-muted">选好日期后，可以查看哪些场馆可能闭馆、哪些地方要提前预约。</p>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="快捷出行日期">
         {presets.map((preset) => {
           const active = value === preset.ymd;
@@ -957,12 +964,19 @@ export function GenerationModePicker({ mode, setMode, generation = null }) {
   );
 }
 
-/** User-facing candidate hint: only two calm labels (U11). */
+function sourceWarningCopy(warning, fetched) {
+  if (!warning) return '';
+  if (/推广|广告|赞助|降低采信权重/.test(warning)) return '这篇攻略可能含有推广内容，价格和体验建议再核对。';
+  if (/HTTP|抓取|404|超时|没有响应/i.test(warning)) return '没能打开这个链接，可以粘贴正文或上传截图。';
+  if (/截断/.test(warning)) return '只读到了部分内容，可以把剩下的正文贴进来。';
+  return fetched ? '出发前，建议再核对地点、营业时间和价格。' : '';
+}
+
 function candidatePlaceHint(place) {
+  if (place?.origin === 'manual' || place?.source === '手动补充') return '你手动添加的';
   const reason = String(place?.reason || '').trim();
   if (reason === '来自你的攻略' || reason === '不太确定，确认一下？') return reason;
   if (place?.origin === 'guide-text' || place?.source === '攻略原文') return '来自你的攻略';
-  if (place?.origin === 'manual' || place?.source === '手动补充') return '来自你的攻略';
   if (Number(place?.confidence) >= 70) return '来自你的攻略';
   return '不太确定，确认一下？';
 }

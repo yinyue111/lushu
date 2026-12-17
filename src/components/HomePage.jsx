@@ -115,6 +115,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
   // CMS defaultCity 是异步返回的：用户开始输入后（即使还没提交）就不能再被覆盖；
   // 会话内已恢复过用户选择的城市时同样不覆盖。
   const cityDirtyRef = useRef(Boolean(storedCity));
+  const cityInputRef = useRef(null);
   const refreshRef = useRef(onRefresh);
   const story = getCityStory(city);
   const cityRoutes = useMemo(() => getCityRoutes(city), [city]);
@@ -122,6 +123,9 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
   const visibleThemes = useMemo(() => [...new Set([...(profile.themes ?? []), ...themes])].slice(0, 8), [profile.themes]);
   const isTrustedCity = trustedCities.includes(city);
   const cityOpen = isJzhCity(city);
+  const cityHint = cityOpen
+    ? `可以先生成一份${city}的 AI 草稿。地点、营业时间和导航位置，出发前请再核对。`
+    : `目前先开放江浙沪城市（上海、江苏、浙江），${city}暂时还不能生成路书。`;
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -189,10 +193,10 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
         duration,
         theme: [theme],
         initialStep: 2,
-        guide: `想要${city}${duration}，主题偏好：${theme}。希望路线可信、少绕路，并保留真实打卡反馈。`
+        guide: `想去${city}玩 ${duration}${theme ? `，喜欢${theme}` : ''}，希望少绕路。`
       });
     if (loginRequired && !account) {
-      requireLogin('生成专属路书需先登录；未登录可先看下方精选路书。', launch);
+      requireLogin('登录后就能排路线。', launch);
       return;
     }
     launch();
@@ -235,7 +239,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
               变成能照着走的路书
             </h1>
             <p className="mt-4 max-w-[36em] text-lead leading-relaxed text-white lg:text-lg">
-              {cmsConfig?.heroSubtitle?.trim() || '贴入攻略，AI 按天生成顺路路书。出发前核对闭馆与预约，还能查看沿途的同程门票和酒店。'}
+              {cmsConfig?.heroSubtitle?.trim() || '粘贴攻略，AI 帮你把每天的路线排顺。出发前可以核对闭馆日和预约要求，还能在同程看沿途的门票和酒店。'}
             </p>
             <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="路书功能">
               <Chip tone="glass" wrap>
@@ -303,7 +307,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
               <p className="mt-2.5 text-center text-meta font-medium text-ink-2">
                 {loginRequired && !account ? (
                   <>
-                    生成专属路书需先登录 ·{' '}
+                    登录后就能排路线。
                     <button
                       type="button"
                       className="inline-flex min-h-11 items-center px-1 font-bold text-primary-strong underline underline-offset-2 sm:min-h-0"
@@ -312,7 +316,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
                         else document.getElementById('home-curated-title')?.scrollIntoView({ behavior: 'smooth' });
                       }}
                     >
-                      先看{cityRoutes[0] ? city : '精选'}已有路书
+                      先看{cityRoutes[0] ? city : '精选'}路书
                     </button>
                   </>
                 ) : (
@@ -325,6 +329,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
               <label className="block min-w-0">
                 <span className="text-meta font-semibold text-ink-2">目的地</span>
                 <input
+                  ref={cityInputRef}
                   value={cityQuery}
                   onChange={(event) => {
                     const raw = event.target.value;
@@ -380,9 +385,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
                 role="status"
                 className={cn('mt-2.5 rounded-tile px-3 py-2 text-meta font-semibold', cityOpen ? 'bg-sky-soft text-sky-ink' : 'bg-lemon-soft text-lemon-ink')}
               >
-                {cityOpen
-                  ? `${city}已开放生成；地点营业时间和导航定位，出发前请自行确认。`
-                  : `内测期间先开放江浙沪的城市（上海、江苏、浙江），${city}暂时还不能生成。`}
+                {cityHint}
               </p>
             )}
             <div className="mt-4">
@@ -483,13 +486,17 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
               <span className="grid size-14 place-items-center rounded-full bg-white text-primary-strong shadow-card">
                 <MapPin className="size-7" />
               </span>
-              <h3 className="text-lg font-extrabold">{city} 还没有精选路线</h3>
-              <p className="max-w-md text-copy leading-relaxed text-muted">
-                粘贴当地攻略、收藏地点或想逛的商圈，AI 先帮你排一版；地点和营业信息出发前请再核对。
-              </p>
-              <Button variant="primary" onClick={startFromHero}>
-                <Sparkles /> 生成{city}路书
-              </Button>
+              <h3 className="text-lg font-extrabold">{city}还没有精选路线</h3>
+              <p className="max-w-md text-copy leading-relaxed text-muted">{cityHint}</p>
+              {cityOpen ? (
+                <Button variant="primary" onClick={startFromHero}>
+                  <Sparkles /> 生成{city}路书
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => cityInputRef.current?.focus()}>
+                  换个城市
+                </Button>
+              )}
             </div>
           )}
         </section>
@@ -565,7 +572,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
         )}
 
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6 text-xs text-muted">
-          <span>可信路书 · 只把有依据的开放时间与真实打卡反馈标为已核对</span>
+          <span>开放时间有依据才标为「已核对」。同一条路线满 3 人有效到场打卡，才会显示可信分。</span>
           <a href="/privacy" className="font-semibold text-ink-2 underline underline-offset-2 hover:text-ink">
             隐私与数据说明
           </a>

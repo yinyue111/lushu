@@ -19,10 +19,11 @@ import {
 } from 'lucide-react';
 import { createReviewShare, getMyCheckins, saveRoutebookExpenses } from '../../lib/api';
 import { canSyncToCloud, getProfile } from '../../lib/profile';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { checkinStorageKey } from '../../lib/storage';
 import { normalizeTripStops, readTripSession, tripRoutebookId } from '../../lib/tripSession';
 import { flushAllCheckinQueues, isServerSyncedCheckin } from '../../lib/checkinQueue';
-import { buildXiaohongshuNote, renderReviewPoster, renderReviewSlideCards, summarizeReviewJourney } from '../../lib/reviewNote';
+import { buildXiaohongshuNote, crowdDescription, renderReviewPoster, renderReviewSlideCards, summarizeReviewJourney } from '../../lib/reviewNote';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 import {
   addExpenseTraveler,
@@ -110,8 +111,8 @@ export default function ReviewPage({ routebook, onBack }) {
   // PUBLIC_PUBLISHING=disabled: 「先发布」 would be a dead end, so say what is possible instead.
   const publishingDisabled = Boolean(routebook.publication?.publishingDisabled);
   const notPublicText = publishingDisabled
-    ? '这个站点暂不开放公开发布，回顾分享页也先不开放。想给同行的人看，可以在路书页生成朋友链接。'
-    : '这条路书还没发布。先在路书页发布，再生成公开回顾。';
+    ? '暂时不能生成公开回顾。想分享行程，可以回到路书页生成朋友链接。'
+    : '路书公开后才能生成公开回顾。可以先回到路书页申请公开。';
   const { dayCount, days, visitedCount: doneCount } = useMemo(() => summarizeReviewJourney(routebook, stops, latestByStop), [routebook, stops, latestByStop]);
 
   const stats = useMemo(() => computeStats(checkins, stops), [checkins, stops]);
@@ -150,9 +151,9 @@ export default function ReviewPage({ routebook, onBack }) {
   const aaSummaryText = useMemo(() => formatExpenseSplitSummary(routebook?.city, routebook?.title, aaResult), [routebook?.city, routebook?.title, aaResult]);
   const xhsNote = useMemo(() => buildXiaohongshuNote(routebook, stops, latestByStop, noteStyle), [routebook, stops, latestByStop, noteStyle]);
   const progressLabel = xhsNote.fallbackPreview
-    ? '行程计划草稿 · 待打卡'
+    ? '行程计划 · 待打卡'
     : xhsNote.isPartialProgress
-      ? `阶段记录 · 已打卡 ${doneCount}/${stops.length} 站`
+      ? `旅行中 · 已打卡 ${doneCount}/${stops.length} 站`
       : '完整回顾';
   const isFallbackHome = !shareState.url && !routebook?.shareUrl && !(isPublic && routeId);
   const posterShareUrl = useMemo(() => {
@@ -185,7 +186,7 @@ export default function ReviewPage({ routebook, onBack }) {
   }, []);
 
   useEffect(() => {
-    // 未注册（无 profile token）时服务端只会回 401/403，直接跳过拉取、只用本地记录（对齐我的页做法）。
+    // 未开启同步时只用本地记录。
     if (!cloudCapable) return undefined;
     const ctrl = new AbortController();
     getMyCheckins(profile.id, 200, ctrl.signal)
@@ -196,10 +197,10 @@ export default function ReviewPage({ routebook, onBack }) {
 
   const heroStats = [
     { label: '打卡完成', value: `${doneCount}/${stops.length} 站` },
-    stats.worthCount > 0 ? { label: '亲测值得', value: `${stats.worthCount} 处` } : null,
-    { label: '实际花费', value: stats.totalCost },
+    stats.worthCount > 0 ? { label: '值得去', value: `${stats.worthCount} 处` } : null,
+    { label: '打卡花费', value: stats.totalCost },
     stats.validCount > 0 || stats.pendingCount > 0
-      ? { label: 'GPS 位置核对', value: stats.syncedCount === 0 && stats.pendingCount > 0 ? '待同步' : `${stats.validCount} 站` }
+      ? { label: '到达核对', value: stats.syncedCount === 0 && stats.pendingCount > 0 ? '待同步' : `${stats.validCount} 站` }
       : null,
     stats.pitfallCount > 0 ? { label: '避坑提醒', value: stats.pitfalls } : null
   ].filter(Boolean);
@@ -233,9 +234,8 @@ export default function ReviewPage({ routebook, onBack }) {
         </dl>
         {(stats.pendingCount > 0 || stats.avgQueue) && (
           <p className="mt-4 text-xs text-white/85">
-            {stats.pendingCount > 0
-              ? `还有 ${stats.pendingCount} 条记录待联网上传（上传后自动计入位置核对）${stats.avgQueue ? ` · 平均排队 ${stats.avgQueue}` : ''}`
-              : `实测平均排队 ${stats.avgQueue}`}
+            {stats.pendingCount > 0 && `还有 ${stats.pendingCount} 条记录待上传。上传后，有定位的打卡会核对到达情况。`}
+            {stats.avgQueue && `平均排队 ${stats.avgQueue}。`}
           </p>
         )}
       </section>
@@ -295,7 +295,7 @@ export default function ReviewPage({ routebook, onBack }) {
                           <div className="min-w-0 flex-1">
                             <div className="flex min-w-0 items-baseline justify-between gap-2">
                               <strong className="min-w-0 truncate text-copy font-extrabold">{stop.name}</strong>
-                              <span className="num shrink-0 text-xs font-bold text-muted">{stop.time}</span>
+                              <span className="num shrink-0 text-xs font-bold text-muted">{stop.time && `计划 ${stop.time}`}</span>
                             </div>
                             {done ? (
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
@@ -313,7 +313,7 @@ export default function ReviewPage({ routebook, onBack }) {
                                     {/^\d+(?:\.\d+)?$/.test(String(checkin.cost).trim()) ? `${String(checkin.cost).trim()} 元` : checkin.cost}
                                   </span>
                                 )}
-                                {checkin.crowd && <span className="text-ink-2">人流 {checkin.crowd}</span>}
+                                {checkin.crowd && <span className="text-ink-2">{crowdDescription(checkin.crowd)}</span>}
                               </div>
                             ) : (
                               <p className="mt-1 text-sm font-semibold text-muted">{wasSkipped ? '这站跳过了' : '没有打卡'}</p>
@@ -331,9 +331,10 @@ export default function ReviewPage({ routebook, onBack }) {
                         {checkin?.photoId && (
                           <CheckinPhoto photoId={checkin.photoId} profileId={profile.id} access="owner" alt={`${stop.name}打卡照片`} className="mt-2 size-20" />
                         )}
-                        {checkin?.photoName && !checkin?.photoId && (
+                        {!checkin?.photoId && (checkin?.clientPhotoRef || checkin?.clientPhotoData || checkin?.photoName) && (
                           <p className="mt-1.5 flex items-center gap-1 text-xs text-muted">
-                            <FileText className="size-3.5" aria-hidden="true" /> 旧记录只留了文件名（不算照片证据）：{checkin.photoName}
+                            <FileText className="size-3.5" aria-hidden="true" />{' '}
+                            {checkin.clientPhotoRef || checkin.clientPhotoData ? '照片还没上传。' : '这条记录只保存了照片名称，暂时无法查看。'}
                           </p>
                         )}
                       </article>
@@ -374,11 +375,11 @@ export default function ReviewPage({ routebook, onBack }) {
               <Wallet className="size-5 text-primary" aria-hidden="true" />
               同行记账与 AA 分摊
             </h2>
-            <p className="mt-0.5 text-xs text-muted">免注册认个称呼即可算清垫付与分摊，打卡花费会自动汇总，也可补记打车、住宿或聚餐。</p>
+            <p className="mt-0.5 text-xs text-muted">填上同行人的称呼，就能算出谁该转给谁。</p>
           </div>
           {aaSummaryText && (
             <Button size="sm" variant="dark" onClick={copyAaBill} data-testid="copy-aa-summary-btn">
-              <Copy /> 复制 AA 账单发群里
+              <Copy /> 复制 AA 账单
             </Button>
           )}
         </div>
@@ -481,13 +482,13 @@ export default function ReviewPage({ routebook, onBack }) {
                 共记 <b className="num">{aaResult.entries.length}</b> 笔 · 合计 <b className="num">{aaResult.totalYuan}</b> 元
               </span>
               <span className="font-bold text-ink-2">
-                {aaResult.travelers.length} 人人均约 <b className="num">{aaResult.perPersonYuan}</b> 元
+                {aaResult.travelers.length} 人 · 人均约 <b className="num">{aaResult.perPersonYuan}</b> 元
               </span>
             </div>
 
             {aaResult.transfers.length > 0 ? (
               <div className="rounded-card border border-line bg-sky-soft/60 p-3.5 text-sm" data-testid="review-aa-transfers">
-                <strong className="font-extrabold text-ink">最少转账结清方案</strong>
+                <strong className="font-extrabold text-ink">怎么转账</strong>
                 <ul className="mt-1.5 grid gap-1 text-xs font-semibold text-ink-2">
                   {aaResult.transfers.map((t, i) => (
                     <li key={`${t.from}-${t.to}-${i}`}>
@@ -498,7 +499,7 @@ export default function ReviewPage({ routebook, onBack }) {
                 </ul>
               </div>
             ) : (
-              <p className="text-xs font-semibold text-success-ink">当前只有一人付款或各人垫付恰好持平，添加同行人并记录各自垫付后会自动生成转账方案。</p>
+              <p className="text-xs font-semibold text-success-ink">按目前的账单，大家不用互相转账。</p>
             )}
 
             <ul className="divide-y divide-line rounded-card border border-line bg-white px-3 text-xs">
@@ -553,10 +554,10 @@ export default function ReviewPage({ routebook, onBack }) {
             </h2>
             <p className="mt-0.5 text-xs text-muted">
               {xhsNote.fallbackPreview
-                ? '根据你的顺路行程先排好游记初稿；出行打卡后会自动带入真实排队、花费和短评。'
+                ? '先按行程计划写了一份初稿。打卡后，游记里会带上你记录的排队时间、花费和短评。'
                 : xhsNote.isPartialProgress
-                  ? `已按目前打卡的 ${doneCount}/${stops.length} 站生成阶段记录；继续打卡后续站点会自动补全。`
-                  : '已按你的真实打卡时间轴、排队实况和花费自动排版，复制就能直接发。'}
+                  ? `已整理好你打卡的 ${doneCount} 站。继续打卡，游记也会跟着更新。`
+                  : '已按行程顺序整理好游记，也带上了你记录的排队时间、花费和短评。'}
             </p>
           </div>
           <div className="flex gap-1.5" role="group" aria-label="游记文风">
@@ -606,14 +607,15 @@ export default function ReviewPage({ routebook, onBack }) {
 
         <div className="mt-4 flex flex-wrap gap-2.5">
           <Button variant="primary" onClick={copyXiaohongshuNote} data-testid="copy-xhs-note-btn">
-            <Copy /> 一键复制游记文案
+            <Copy /> 复制游记
           </Button>
           <Button variant="dark" onClick={generateTraveloguePoster} disabled={posterState.busy} data-testid="generate-review-poster-btn">
-            <ImageIcon /> {posterState.busy ? '正在生成长图…' : posterState.dataUrl ? '重新生成游记长图' : '生成游记长图海报'}
+            <ImageIcon /> {posterState.busy ? '正在生成长图…' : posterState.dataUrl ? '重新生成长图' : '生成长图'}
           </Button>
           <Button variant="outline" onClick={generateXiaohongshuSlides} disabled={slidesState.busy} data-testid="generate-xhs-slides-btn">
-            <ImageIcon /> {slidesState.busy ? '生成配图卡中…' : slidesState.cards.length ? '重新生成 3:4 配图卡' : '导出小红书 3:4 配图卡'}
+            <ImageIcon /> {slidesState.busy ? '正在生成配图…' : slidesState.cards.length ? '重新生成配图' : '生成配图'}
           </Button>
+          <span className="self-center text-xs text-muted">适合小红书的 3:4 配图</span>
         </div>
 
         {noteCopyMessage && (
@@ -637,7 +639,7 @@ export default function ReviewPage({ routebook, onBack }) {
             />
             <p className="mt-2 text-xs text-muted">
               {posterState.photoCount > 0 ? `已自动拼入 ${posterState.photoCount} 张打卡实拍照片 · ` : ''}
-              手机或微信内可长按上方图片保存，也可点下方按钮下载原图（1080px 高清）
+              长按图片可以保存，也可以点下方按钮下载原图（宽 1080 像素）。
             </p>
             <div className="mt-2.5 flex flex-wrap justify-center gap-2">
               <Button size="sm" variant="outline" className="bg-white" onClick={downloadReviewPoster}>
@@ -682,14 +684,16 @@ export default function ReviewPage({ routebook, onBack }) {
           </div>
         )}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <p className="max-w-md text-xs leading-relaxed text-muted">{isPublic ? '也可生成带真实打卡和位置核对的网页回顾链接发给朋友。' : notPublicText}</p>
+          <p className="max-w-md text-xs leading-relaxed text-muted">
+            {isPublic ? '拿到链接的人可以查看这份公开回顾，包括其中的打卡照片、短评和花费。' : notPublicText}
+          </p>
           {isPublic ? (
             <Button variant="outline" size="sm" onClick={createShare} disabled={shareState.loading}>
-              <Share2 /> {shareState.loading ? '生成中…' : '生成网页回顾链接'}
+              <Share2 /> {shareState.loading ? '生成中…' : '生成公开回顾'}
             </Button>
           ) : (
             <Button variant="outline" size="sm" onClick={onBack}>
-              <ArrowLeft /> 返回路书分享链接
+              <ArrowLeft /> 返回路书
             </Button>
           )}
         </div>
@@ -703,7 +707,7 @@ export default function ReviewPage({ routebook, onBack }) {
 
   async function createShare() {
     if (!isPublic) {
-      setShareState({ loading: false, message: publishingDisabled ? notPublicText : '请先在路书页发布 H5 链接，再生成公开回顾', url: '' });
+      setShareState({ loading: false, message: notPublicText, url: '' });
       return;
     }
     setShareState({ loading: true, message: '', url: '' });
@@ -718,19 +722,19 @@ export default function ReviewPage({ routebook, onBack }) {
       const missingNote =
         missingCount > 0
           ? stats.pendingCount > 0
-            ? `；${stats.pendingCount} 条记录待同步，回顾链接是生成时的快照，同步完成后请重新生成链接才会包含这些记录`
-            : `；${missingCount} 条记录因账号还没完成认证，没进入公开回顾`
+            ? `还有 ${stats.pendingCount} 条记录没同步。同步后重新生成链接，才能更新回顾。`
+            : `有 ${missingCount} 条记录未包含在这份公开回顾里。`
           : '';
-      setShareState({ loading: false, message: `已生成实际执行路线回顾链接${missingNote}`, url });
+      setShareState({ loading: false, message: `公开回顾链接已生成。${missingNote}`, url });
       try {
         if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
         await navigator.clipboard.writeText(url);
-        setShareState({ loading: false, message: `已生成并复制实际执行路线回顾链接${missingNote}`, url });
+        setShareState({ loading: false, message: `公开回顾链接已复制。${missingNote}`, url });
       } catch {
-        setShareState({ loading: false, message: `回顾链接已生成；浏览器未允许自动复制，请手动复制下方链接${missingNote}`, url });
+        setShareState({ loading: false, message: `公开回顾链接已生成。没能自动复制，请手动复制上方链接。${missingNote}`, url });
       }
     } catch (error) {
-      setShareState({ loading: false, message: error.message, url: '' });
+      setShareState({ loading: false, message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '回顾链接没生成，打卡记录还在。请登录后再试。', url: '' });
     }
   }
 
@@ -764,7 +768,13 @@ export default function ReviewPage({ routebook, onBack }) {
       setPosterState({ busy: false, dataUrl: res.dataUrl, blob: res.blob, photoCount: res.photoCount ?? 0, error: '' });
       trackEvent('review_export', 'poster');
     } catch (err) {
-      setPosterState({ busy: false, dataUrl: '', blob: null, photoCount: 0, error: err?.message || '长图生成失败，请重试' });
+      setPosterState({
+        busy: false,
+        dataUrl: '',
+        blob: null,
+        photoCount: 0,
+        error: isNetworkFailure(err) ? NETWORK_ERROR_TEXT : '长图没生成，打卡记录还在。请再试一次。'
+      });
     }
   }
 
@@ -775,7 +785,7 @@ export default function ReviewPage({ routebook, onBack }) {
       setSlidesState({ busy: false, cards, error: '' });
       trackEvent('review_export', 'slides');
     } catch (err) {
-      setSlidesState({ busy: false, cards: [], error: err?.message || '配图卡生成失败，请重试' });
+      setSlidesState({ busy: false, cards: [], error: isNetworkFailure(err) ? NETWORK_ERROR_TEXT : '配图没生成，打卡记录还在。请再试一次。' });
     }
   }
 

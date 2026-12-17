@@ -44,14 +44,17 @@ test('route trust is verified only with verified-feedback, enough samples and a 
 });
 
 test('unverified routes show sample progress capped at the threshold', () => {
-  assert.equal(getRouteTrustPresentation({ trustMeta: { sampleCount: 0 } }).sampleProgressText, `还没人打卡（满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才评分）`);
+  assert.equal(
+    getRouteTrustPresentation({ trustMeta: { sampleCount: 0 } }).sampleProgressText,
+    `还没有人打卡确认到达，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后显示可信分`
+  );
   assert.equal(
     getRouteTrustPresentation({ trustMeta: { sampleCount: 1 } }).sampleProgressText,
-    `已有 1/${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人打卡（满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才评分）`
+    `已有 1 人打卡确认到达，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后显示可信分`
   );
   assert.equal(
     getRouteTrustPresentation({ trustMeta: { sampleCount: 99, source: 'x' } }).sampleProgressText,
-    `已有 ${PUBLIC_TRUST_SAMPLE_THRESHOLD}/${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人打卡（满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才评分）`
+    `已有 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人打卡确认到达，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后显示可信分`
   );
   assert.equal(getRouteTrustPresentation({ feedbackSummary: { validArrivalCount: 2 } }).sampleCount, 2);
   assert.equal(getRouteTrustPresentation(null).sampleCount, 0);
@@ -79,7 +82,7 @@ test('POI trust sample evaluation and stop badges', () => {
     badgeClass: 'badge-green',
     verified: true,
     value: '80',
-    label: 'POI 可信 80'
+    label: '可信分 80'
   });
   assert.equal(getStopTrustBadge({}, 'prediction').value, '待核对');
 });

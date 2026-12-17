@@ -46,7 +46,7 @@ import {
   upsertCheckin
 } from '../../lib/checkinQueue';
 import { trustedCities } from '../../lib/content';
-import { isCityOpenForGeneration } from '../../lib/chinaCities.js';
+import { NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { cn } from '../ui/cn';
@@ -80,6 +80,9 @@ import { formatStayText } from '../../lib/routeMeta.js';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 
 const PoiDetail = lazy(() => import('../Route/PoiDetail'));
+const LOCAL_CHECKIN_TEXT = '打卡和照片先存在这台设备上。开启云端同步后才会上传。';
+const SAVE_FAILED_TEXT = '这次没能保存，行程没有更新。请检查设备的存储空间，再试一次。';
+const LOGIN_UPLOAD_TEXT = '登录后，打卡和照片会自动上传。确认到达的打卡才计入路线可信度。';
 
 export default function TripView({ routebook, onBack, onAdoptTrip = undefined, onReview }) {
   // 队列补传可能触发身份注册与本地数据迁移（profileId 变化），因此用 state 保存。
@@ -88,8 +91,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
   const { required: loginRequired, account, requireLogin } = useAccount();
   // Guests keep the whole trip on this device; logging in uploads it.
   const guestLocalOnly = loginRequired && !account;
-  const cloudSyncOff =
-    guestLocalOnly || Boolean(profile?.id && profile.id !== 'anonymous' && !profile.profileAccessToken && !hasProfileCloudRegistrationConsent(profile));
+  const cloudSyncOff = guestLocalOnly || !hasProfileCloudRegistrationConsent(profile);
   const initialStops = initialSession?.stops ?? normalizeTripStops(routebook);
   const [currentIdx, setCurrentIdx] = useState(() => {
     const storedIndex = initialStops.findIndex((stop) => stopKeyForStop(stop) === String(initialSession?.currentStopId ?? ''));
@@ -216,13 +218,13 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
       currentStopId: routebook.stops?.[0]?.id,
       pendingSync: false
     });
-    setTripStorageWarning(ok ? '' : '实际执行路线未能写入本地存储，请保持当前页面打开。');
+    setTripStorageWarning(ok ? '' : SAVE_FAILED_TEXT);
   }, [profile.id, routebook]);
 
   // 跨设备续行程：从服务端拉回本人已同步的打卡，回填本地进度；失败时静默降级本地记录。
   useEffect(() => {
     if (!routeId) return undefined;
-    // 未注册（无 profile token）时服务端只会回 401/403，直接跳过回填、只用本地记录（对齐我的页做法）。
+    // 未开启同步时只用本地记录。
     if (!canSyncToCloud(profile)) return undefined;
     const ctrl = new AbortController();
     getMyCheckins(profile.id, 200, ctrl.signal)
@@ -281,7 +283,9 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
 
   useEffect(() => {
     const handleOnline = () => {
-      setModeNote('网络已恢复，正在补传本地反馈…');
+      if (listQueuedCheckins(checkinsRef.current).length) {
+        setModeNote(cloudSyncOff ? LOCAL_CHECKIN_TEXT : '网络已恢复，打卡和照片会自动补传。');
+      }
       void syncQueuedCheckins();
     };
     window.addEventListener('online', handleOnline);
@@ -297,8 +301,8 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
       window.removeEventListener('online', handleOnline);
       window.clearInterval(retryTimer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- listeners/timers are scoped to the storage key; syncQueuedCheckins reads state through refs.
-  }, [storageKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- syncQueuedCheckins reads state through refs.
+  }, [storageKey, cloudSyncOff]);
 
   async function submitCheckin(data) {
     if (!current || currentProcessed || currentSyncPending || submittingCheckinRef.current) return;
@@ -348,7 +352,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
     commitCheckinsState(nextRows);
     setActiveStops(updatedStops);
     setCurrentIdx(nextIdx);
-    setModeNote(`已先略过「${target.name}」，腾出约 ${compactPlan.savedMinutes} 分钟缓冲，随时可撤销。`);
+    setModeNote(`已跳过「${target.name}」，预计能省下约 ${compactPlan.savedMinutes} 分钟。可以撤销。`);
     if (navigator.onLine !== false) void syncQueuedCheckins();
   }
 
@@ -406,21 +410,21 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
     const nextRows = queueCheckin(previousRows, row);
     // 本地写入成功后才提交 React 状态，避免存储配额/隐私模式失败时误推进行程。
     if (!persistCheckins(nextRows)) {
-      setModeNote('本地存储不可用，本次操作未生效；请释放空间或保持当前页面后重试。');
+      setModeNote(SAVE_FAILED_TEXT);
       return;
     }
     const actionPlan = applyLocalAction(row, { commitState: false });
     if (!actionPlan) {
       // 路线会话写失败时尽力回滚打卡行；即使回滚失败，React 状态仍不提交。
       persistCheckins(previousRows);
-      setModeNote('行程状态未能写入本地存储，本次操作未生效；请保持当前页面后重试。');
+      setModeNote(SAVE_FAILED_TEXT);
       return;
     }
     commitCheckinsState(nextRows);
     applyLocalActionState(actionPlan);
     trackEvent('checkin_submit', routeId);
     if (navigator.onLine === false) {
-      setModeNote('已在这台设备上记下，可以继续走；联网后会自动同步并核对。');
+      setModeNote(cloudSyncOff ? LOCAL_CHECKIN_TEXT : '打卡和照片先存在这台设备上，联网后会自动补传。');
       return;
     }
     void syncQueuedCheckins();
@@ -443,7 +447,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
       const plan = {
         nextStops,
         nextIndex: effectiveIdx,
-        message: `已在本地用 ${alternativeStop.name} 替换当前站${action.reason ? `：${action.reason}` : ''}`
+        message: `已换成「${alternativeStop.name}」。`
       };
       if (commitState) applyLocalActionState(plan);
       return plan;
@@ -504,7 +508,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
 
   function announceFlushResult(result) {
     if (result?.registrationError) {
-      setModeNote(result.guidance || '身份未同步，请到『我的页』同步身份或输入恢复码后重试。');
+      setModeNote(cloudSyncOff ? LOCAL_CHECKIN_TEXT : '打卡还在这台设备上，这次没能上传。请稍后重试。');
       return;
     }
     const { attempted = 0, synced = 0, failed = 0 } = result ?? {};
@@ -530,7 +534,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
   function handleSyncAction() {
     if (statusCheckin?.clientSyncStatus === 'failed') {
       const queued = commitCheckins(requeueCheckin(checkinsRef.current, statusCheckin.clientLocalId));
-      setModeNote(queued ? '已将此条记录重新加入同步队列。' : '本地存储不可用，未能重新加入同步队列；请稍后重试。');
+      setModeNote(queued ? '已重新提交这条打卡。' : SAVE_FAILED_TEXT);
     }
     void syncQueuedCheckins();
   }
@@ -538,7 +542,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
   function persistCheckins(rows) {
     // 截断上限与迁移侧一致（120），且优先丢弃已同步行、保住 queued/failed 行。
     const ok = safeWriteJsonStorage(storageKey, capCheckinRows(rows));
-    setStorageWarning(ok ? '' : '手机存储空间不够，这条反馈先留在当前页面，正在上传。');
+    setStorageWarning(ok ? '' : SAVE_FAILED_TEXT);
     return ok;
   }
 
@@ -557,7 +561,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
   function openNavigation() {
     if (!current) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setModeNote('需要网络：联网后才能打开高德导航。行程和地址离线也能看。');
+      setModeNote(NETWORK_ERROR_TEXT);
       return;
     }
     const navDesc = buildStopNavigationDescriptor(current, routebook.city, navigation.mode);
@@ -574,12 +578,12 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
     setActiveStops(nextStops);
     setCurrentIdx(completed.length);
     persistTripRoute(nextStops, { currentStopId: nextStops[completed.length]?.id, lastMode: mode });
-    setModeNote(`${mode}已应用：${result.source}，剩余 ${result.stops.length} 站已形成可继续导航的执行顺序。`);
+    setModeNote(`${result.source}这次在本机调整，没用 AI，也不消耗生成次数。`);
   }
 
   function persistTripRoute(nextStops, extra = {}) {
     const ok = saveTripSession(routebook, profile.id, { stops: nextStops, ...extra, pendingSync: true });
-    setTripStorageWarning(ok ? '' : '实际执行路线未能写入本地存储，请保持当前页面打开。');
+    setTripStorageWarning(ok ? '' : SAVE_FAILED_TEXT);
     if (ok) tripCloud.sync();
     return ok;
   }
@@ -618,7 +622,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
 
   const theme = dayTheme(Math.max(0, (routebook.days ?? []).indexOf(current.day)));
   const actionDisabled = currentProcessed || currentSyncPending || isFinished;
-  const notes = [modeNote, storageWarning, tripStorageWarning].filter(Boolean);
+  const note = storageWarning || tripStorageWarning || modeNote;
 
   return (
     <div className="min-h-dvh bg-canvas pb-[calc(96px+env(safe-area-inset-bottom))] text-ink lg:pb-12">
@@ -681,9 +685,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
           )}
           {!trustedCities.includes(routebook.city) && (
             <p className="rounded-card bg-lemon-soft px-4 py-3 text-sm font-semibold text-lemon-ink" role="status">
-              {isCityOpenForGeneration(routebook.city)
-                ? `${routebook.city}暂未内置地点库：营业时间与定位建议出发前用高德看一眼。`
-                : `${routebook.city}还在试运行：地点、营业时间和导航请出发前自己再核对。`}
+              这座城市的地点资料还不全。出发前，建议在高德地图核对位置和营业时间。
             </p>
           )}
 
@@ -693,10 +695,6 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
             (() => {
               const depTime = String(routebook.constraints.departureTime).trim();
               const depHub = String(routebook.constraints.departureHub || '').trim();
-              const m = /^(\d{1,2}):(\d{2})$/.exec(depTime);
-              const depMin = m ? Number(m[1]) * 60 + Number(m[2]) : null;
-              const leaveMin = depMin != null ? Math.max(0, depMin - 75) : null;
-              const leaveClock = leaveMin != null ? `${String(Math.floor(leaveMin / 60)).padStart(2, '0')}:${String(leaveMin % 60).padStart(2, '0')}` : '';
               return (
                 <div
                   data-testid="trip-departure-reminder"
@@ -704,8 +702,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
                   role="status"
                 >
                   <span>
-                    返程提醒：今天计划 <b className="num">{depTime}</b>
-                    {depHub ? ` 从「${depHub}」` : ''}离开{leaveClock ? `，建议 ${leaveClock} 前动身去车站` : ''}
+                    返程计划：<b className="num">{depTime}</b> {depHub ? `从「${depHub}」` : ''}出发。请提前查好路上的时间，留足候车或值机安检时间。
                   </span>
                 </div>
               );
@@ -718,7 +715,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
               role="status"
             >
               <span className="font-bold">
-                {completedPrevDayLabel} 行程已走完 · 接下来从 {current.day}「{current.name}」继续
+                {completedPrevDayLabel} 行程已结束 · 接下来从 {current.day}「{current.name}」继续
               </span>
               <Button size="sm" variant="outline" className="bg-white" onClick={onReview}>
                 看阶段小结
@@ -834,20 +831,16 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
               </Button>
             )}
           </div>
-          {notes.map((note, noteIdx) => (
-            <div
-              key={note}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-sky-soft px-4 py-2.5 text-sm text-sky-ink"
-              role="status"
-            >
+          {note && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-sky-soft px-4 py-2.5 text-sm text-sky-ink" role="status">
               <span>{note}</span>
-              {noteIdx === 0 && canUndoTrip && (
+              {canUndoTrip && (
                 <button type="button" onClick={undoTripStep} className="min-h-9 shrink-0 font-bold underline underline-offset-2">
                   撤销
                 </button>
               )}
             </div>
-          ))}
+          )}
 
           {statusCheckin && (pendingSyncCount > 0 || statusEvidence.syncStatus === 'failed' || cloudSyncOff) && (
             <div className="flex items-start gap-3 rounded-card bg-white p-4 shadow-card" role="status" aria-live="polite">
@@ -875,21 +868,21 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
                     <button
                       type="button"
                       className="font-bold underline underline-offset-2"
-                      onClick={() => requireLogin('登录后，打卡和照片会自动上传，计入路线可信度。', () => setProfile(getProfile()))}
+                      onClick={() => requireLogin(LOGIN_UPLOAD_TEXT, () => setProfile(getProfile()))}
                     >
                       登录
                     </button>
-                    后会自动上传，计入路线可信度。
+                    后，打卡和照片会自动上传。确认到达的打卡才计入路线可信度。
                   </p>
                 )}
                 {cloudSyncOff && !guestLocalOnly && statusEvidence.syncStatus !== 'synced' && (
-                  <p className="mt-0.5 text-meta text-ink-2">要让打卡计入路线可信度，请先在「我的 → 账号」开启云端同步，开启后会自动补传。</p>
+                  <p className="mt-0.5 text-meta text-ink-2">在「我的 → 账号」开启云端同步后，打卡和照片才会上传。确认到达的打卡才计入路线可信度。</p>
                 )}
                 {pendingSyncCount > 1 && !cloudSyncOff && (
                   <p className="mt-0.5 text-meta text-muted">另有 {pendingSyncCount - 1} 条记录等待上传，联网后会自动补传。</p>
                 )}
-                {statusEvidence.syncStatus === 'failed' && statusCheckin.clientSyncError && (
-                  <p className="mt-0.5 text-meta text-primary-strong">原因：{statusCheckin.clientSyncError}</p>
+                {statusEvidence.syncStatus === 'failed' && (
+                  <p className="mt-0.5 text-meta text-primary-strong">打卡还在这台设备上，这次没能上传。请稍后重试。</p>
                 )}
               </div>
               {pendingSyncCount > 0 && (
@@ -903,8 +896,8 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
           <details className="group rounded-card bg-white shadow-card" data-testid="trip-nearby-panel">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5">
               <span className="min-w-0">
-                <span className="block text-copy font-bold">{current?.name ? `「${current.name}」附近找吃的、替代点与设施` : '附近找吃的、替代点与设施'}</span>
-                <span className="block text-meta text-muted">以当前计划站点为中心，含同片区老字号餐饮与顺路点</span>
+                <span className="block text-copy font-bold">{current?.name ? `「${current.name}」附近有什么` : '附近有什么'}</span>
+                <span className="block text-meta text-muted">看看附近能吃饭、休息或顺路逛的地方。</span>
               </span>
               <span className="shrink-0 whitespace-nowrap text-meta text-muted">{nearbyItems.length} 个</span>
             </summary>
@@ -961,11 +954,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
                   </span>
                 </button>
               ))}
-              {!nearbyVisible.length && (
-                <p className="p-2 text-sm text-muted">
-                  暂无已核对位置的{NEARBY_FILTERS.find((filter) => filter.value === nearbyFilter)?.label || '附近地点'}。我们不会编造未核实的餐厅或人均价格。
-                </p>
-              )}
+              {!nearbyVisible.length && <p className="p-2 text-sm text-muted">附近暂时没有位置已核对的推荐。</p>}
               {(nearbyFilter === 'food' || (!nearbyVisible.length && nearbyFilter === 'all')) && current && (
                 <a
                   href={buildAmapNearbyFoodUrl(current, routebook?.city)}
@@ -974,7 +963,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
                   data-testid="trip-amap-nearby-food-link"
                   className="col-span-full flex min-h-11 items-center justify-between gap-2 rounded-tile border border-line-strong bg-white px-3.5 py-2.5 text-sm font-bold text-sky-ink hover:bg-sky-soft"
                 >
-                  <span>去高德搜「{current.name}」周边实时美食与营业餐厅</span>
+                  <span>去高德找餐厅</span>
                   <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
                 </a>
               )}
@@ -983,9 +972,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
 
           {checkins.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-card bg-white px-4 py-3.5 shadow-card">
-              <p className="text-sm font-semibold text-ink-2">
-                已走 <b className="num">{progressStats.processed}</b>/{stops.length} 站{progressStats.visited > 0 && ` · 打卡 ${progressStats.visited} 站`}
-              </p>
+              <p className="text-sm font-semibold text-ink-2">{review}</p>
               <span className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" onClick={onReview}>
                   <BookOpen /> {isFinished ? '生成游记与回顾' : '看看目前的回顾'}
@@ -1124,8 +1111,9 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
         </Suspense>
       )}
       <Drawer open={showCheckin} onOpenChange={setShowCheckin}>
-        <DrawerContent title={`记录到达 · ${current.name}`} description="都是选填。开了 GPS 并确认你到了这里的记录，才计入路线可信度。">
+        <DrawerContent title={`记录到达 · ${current.name}`} description="都可以不填。确认到场打卡后，才会计入路线可信度。">
           <CheckinForm
+            cloudSyncOff={cloudSyncOff}
             travelers={expenseState.travelers}
             onAddTraveler={(name) => {
               addExpenseTraveler(routeId, name, companionNames);
@@ -1164,9 +1152,9 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
       />
       <ConfirmDialog
         open={confirmCompactOpen && Boolean(compactPlan)}
-        title={compactPlan ? `时间偏紧，先略过「${compactPlan.stop.name}」？` : '精简今日行程'}
-        description={compactPlan ? `${compactPlan.reason}，预计能腾出约 ${compactPlan.savedMinutes} 分钟。确认后仍可点「撤销上一步」或在行程总览里重走。` : ''}
-        confirmLabel="先略过这站"
+        title={compactPlan ? `先跳过「${compactPlan.stop.name}」吗？` : '精简今日行程'}
+        description={compactPlan ? `${compactPlan.reason}之后可以点「撤销上一步」，也可以在行程总览里重走。` : ''}
+        confirmLabel="先跳过这站"
         cancelLabel="保持原计划"
         onCancel={() => setConfirmCompactOpen(false)}
         onConfirm={() => {

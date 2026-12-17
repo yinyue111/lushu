@@ -437,7 +437,7 @@ function modeOf(values) {
 function trustProgressLabel(feedbackSummary) {
   if (feedbackSummary.trustScoreSource === 'verified-feedback') {
     const attested = clampNumber(feedbackSummary.attestedProfileCount, 0, 1000000, 0);
-    return attested ? '真实打卡验证可信分' : '独立身份打卡验证可信分';
+    return attested ? '来自到场打卡和资料核对' : '来自打卡与资料核对';
   }
   const samples = clampNumber(feedbackSummary.verifiedProfileCount, 0, 1000000, 0);
   return samples

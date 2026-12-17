@@ -129,7 +129,7 @@ export default function RouteHero({
             </Chip>
             {!(aiGenerated && trustState.tone === 'trial') && (
               <Chip tone="glass" title={trustState.shortLabel}>
-                <TrustIcon /> {trustState.tone !== 'verified' && stopCount > 0 ? `已核对 ${checkedStopCount}/${stopCount} 地点` : trustState.shortLabel}
+                <TrustIcon /> {trustState.tone !== 'verified' && stopCount > 0 ? `已核对 ${checkedStopCount}/${stopCount} 站` : trustState.shortLabel}
               </Chip>
             )}
             <AigcChip routebook={routebook} draft={trustState.tone === 'trial'} withImage={!cover} />
@@ -264,7 +264,7 @@ export function MoreMenu({ actions, onShare, onCustomize, onRegenerate = undefin
           <>
             <MenuSeparator />
             <MenuItem onSelect={onRegenerate ?? onCustomize}>
-              <Copy /> 整本重生成（耗 1 次）
+              <Copy /> 重新排路线
             </MenuItem>
           </>
         )}

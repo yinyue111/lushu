@@ -12,7 +12,7 @@ const Row = ({ label, value }) => (
 export default function SystemPage() {
   const { data, error } = useLoad(() => adminGet('/system'));
   return (
-    <Page title="系统信息" description="只读。构建时没注入的信息显示「未注入」，不做猜测。">
+    <Page title="系统信息" description="此页只读。构建时未提供的信息显示为「未注入」。">
       {error && <Notice tone="error">{error}</Notice>}
       {data && (
         <div className="grid gap-4 lg:grid-cols-2">

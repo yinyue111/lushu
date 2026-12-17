@@ -3,12 +3,12 @@ import { COST_ESTIMATE_BIAS_HINT, formatCostHeadline, formatCostUnknownNote, for
 import { Button, Card, Notice, Page, formatTime, percent, usd, useLoad } from '../ui';
 
 const JOURNEY_LABELS = [
-  ['time_window_set', '设首末日时间窗'],
-  ['ai_adjust_apply', '重排或AI微调'],
-  ['companion_submit', '同行投票/共记'],
-  ['trip_start', '进入行中执行'],
+  ['time_window_set', '调整到达或返程时间'],
+  ['ai_adjust_apply', '重排或 AI 微调'],
+  ['companion_submit', '提交同行反馈'],
+  ['trip_start', '打开行中模式'],
   ['checkin_submit', '提交行中打卡'],
-  ['expense_add', '记录AA账单'],
+  ['expense_add', '记录 AA 账单'],
   ['review_export', '导出游记长图/卡片'],
   ['itinerary_print', '导出打印单/日历']
 ];
@@ -69,7 +69,7 @@ function ProductMetrics({ analytics }) {
         </div>
       ) : (
         <p className="mt-3 rounded border border-dashed border-line p-3 text-sm text-muted">
-          暂无可归因的商品曝光。用户实际看到推荐并点击后，这里会按归因点击排序展示商品明细。
+          暂无可归因的商品曝光。有曝光后就会显示商品明细，按去重归因点击数从高到低排列。
         </p>
       )}
     </>

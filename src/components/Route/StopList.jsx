@@ -224,7 +224,6 @@ function StopRow({
   const pendingFold = !confirm && Boolean(verifyText || riskText);
   const isGuideSupplement = guideBacked && stop?.provenance?.origin === 'model';
   const approximate = !isNavigableCoordinate(stop);
-  const verifiedCount = Number(stop.poiTrust?.validArrivals ?? stop.poiTrust?.sampleCount ?? 0) || 0;
   const evidence = Array.isArray(stop.sourceEvidence) ? stop.sourceEvidence.slice(0, 3) : [];
   let deletingStop = false;
   const dragHandle = canDrag ? (
@@ -387,7 +386,7 @@ function StopRow({
             )}
           </p>
           {enrichment && <EnrichedFacts claims={enrichedClaims} onReport={enrichment.report} />}
-          <StopTrustLine stop={stop} trust={trustBadge} verifiedCount={verifiedCount} approximate={approximate} className="mt-1.5" />
+          <StopTrustLine stop={stop} trust={trustBadge} approximate={approximate} className="mt-1.5" />
           {pendingFold && (
             <details
               className="mt-2 rounded-card bg-canvas/80 px-2.5 py-1 text-sm text-ink-2 open:bg-canvas"
@@ -444,7 +443,7 @@ function StopRow({
                 )}
                 {evidence.map((item) => (
                   <Chip key={item.id || item.label} size="sm" tone={item.type === 'approved-correction' ? 'ok' : 'sky'}>
-                    {item.type === 'approved-correction' ? '已核对的纠错' : '攻略来源'} {sourceEvidencePrediction(item)}
+                    {item.type === 'approved-correction' ? '已核对的纠错' : `攻略参考分 ${sourceEvidencePrediction(item)}`}
                   </Chip>
                 ))}
               </div>
@@ -462,7 +461,7 @@ function LegRow({ from, to, roadLeg, transport = '', canEdit = false, handlers =
   const precise = isNavigableCoordinate(from) && isNavigableCoordinate(to);
   const label = /** @type {any} */ (routeLegLabel)(from, to, transport);
   const modeText = roadLeg ? roadLegLabel(roadLeg) : label;
-  const description = roadLeg ? modeText : precise ? label.replace('（路线还没查）', '') : '顺路衔接 · 点站点可直接导航';
+  const description = roadLeg ? modeText : precise ? label.replace('（路线还没查）', '') : '位置待确认，建议先在地图里按名称搜索。';
   const statusSuffix = description.match(/[（(]已查路线[）)]$/)?.[0];
   const estMinutes = !roadLeg && precise ? Number(/约\s*(\d+)\s*分钟/.exec(label)?.[1] || 0) : 0;
   const conflict = legScheduleConflict(from, to, roadLeg, estMinutes);

@@ -14,6 +14,7 @@ import { checkDeletedRoutebooks, checkHealth, copyRoutebookRemote, getMyRouteboo
 import { ROUTEBOOK_DELETED_EVENT, dropDeletedLocalCopy, pruneDeletedLocalRoutebooks } from './lib/routebookTombstones';
 import { flushAllCheckinQueues } from './lib/checkinQueue';
 import { getProfile, profileRoutebookFields } from './lib/profile';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from './lib/networkCopy.js';
 import { createPrivateRoutebookDraft, normalizeSavedPrivateDraft } from './lib/privateDraft';
 import { adoptServerProfile } from './lib/profileSync';
 import { dismissTripReminder, dueTripReminders } from './lib/reminders';
@@ -113,7 +114,7 @@ export default function App() {
   const [activeGeneration, setActiveGeneration] = useState(() => readActiveGenerationJob());
   const routebookRef = useRef(null);
   const profileRef = useRef(profile);
-  const routebookRefreshConflictsRef = useRef(new Set());
+  const routebookRefreshConflictsRef = useRef(new Map());
   const inAppHistoryDepthRef = useRef(0);
 
   useEffect(() => {
@@ -195,7 +196,7 @@ export default function App() {
           for (const id of result.deleted ?? []) dropDeletedLocalCopy(id);
           if (result.deleted?.length) setSavedBooks(getStoredRoutebooks(activeProfile.id));
           if (result.uploaded.length || result.conflicts.length) setSavedBooks(getStoredRoutebooks(activeProfile.id));
-          if (result.conflicts.length) setStorageNotice(`有 ${result.conflicts.length} 份本机路书与云端版本冲突，已保留为“冲突副本”，可在“我的”中查看。`);
+          if (result.conflicts.length) setStorageNotice(`有 ${result.conflicts.length} 份本机路书和云端版本冲突。请到「我的」确认要保留的内容。`);
         })
         .catch(() => {})
         .finally(() => {
@@ -325,21 +326,24 @@ export default function App() {
         }
         if (refreshDecision.conflict) {
           const conflictKey = routebookRefreshConflictKey(data.routebook, latestLocal);
-          const firstSeen = !routebookRefreshConflictsRef.current.has(conflictKey);
-          if (firstSeen) {
-            routebookRefreshConflictsRef.current.add(conflictKey);
+          if (!routebookRefreshConflictsRef.current.has(conflictKey)) {
             const localSnapshot = preserveRoutebookConflictDraft(latestLocal, '自动刷新发现本机编辑分叉');
             const remoteSnapshot = preserveRoutebookConflictDraft(
               { ...data.routebook, ...profileRoutebookFields(profile) },
               `自动刷新发现云端版本${refreshDecision.remoteVersion ?? '更新'}`
             );
+            routebookRefreshConflictsRef.current.set(conflictKey, localSnapshot.saved && remoteSnapshot.saved);
             if (localSnapshot.saved && localSnapshot.draft) replaceSavedBook(localSnapshot.draft);
             if (remoteSnapshot.saved && remoteSnapshot.draft) replaceSavedBook(remoteSnapshot.draft);
           }
-          // 当前页面继续显示本机编辑；原路书不写回远端响应，两个副本在「我的」可恢复。
+          // 同一冲突只保存一次，再次显示时沿用实际保存结果。
           setRoutebook(latestLocal);
           replaceSavedBook(latestLocal);
-          setRoutebookRefreshNotice('两个版本都存进了「我的」，现在看到的是这台设备上的版本；挑一个继续改再保存就行。');
+          setRoutebookRefreshNotice(
+            routebookRefreshConflictsRef.current.get(conflictKey)
+              ? '两个版本都保存在「我的」里。当前显示的是这台设备上的版本，你可以选一份继续改。'
+              : '两个版本没能全部保存。当前显示的是这台设备上的版本，请先确认要保留的内容。'
+          );
           setRouteLoadState({ loading: false, error: '' });
           return;
         }
@@ -508,7 +512,7 @@ export default function App() {
           .filter(Boolean)
           .join('\n'),
         customizeFrom: sourceBook?.title || sourceBook?.city || '',
-        quotaWarning: '整本重生成会消耗一次完整生成次数。若只需改一天或换店，请返回路书用「调整」。'
+        quotaWarning: '重新生成整本路书会用掉 1 次生成机会。只想挪动或删掉几站？回到路书点「用一句话改」就行。'
       });
       navigate(VIEWS.builder);
     },
@@ -564,7 +568,7 @@ export default function App() {
       return {
         routebook: savedDraft,
         synced: !syncError,
-        syncError: syncError?.message || '',
+        syncError: syncError ? (isNetworkFailure(syncError) ? NETWORK_ERROR_TEXT : '暂时没能同步路书，请稍后再试。') : '',
         attributionSynced: !attributionError
       };
     },
@@ -780,7 +784,7 @@ export default function App() {
                   <h1 id="not-found-title" className="mt-2 text-2xl font-extrabold tracking-tight text-ink">
                     这个页面不存在或链接已变更
                   </h1>
-                  <p className="mt-2 text-copy text-muted">可以回到首页挑选精选路线，或直接粘贴攻略生成你的专属路书。</p>
+                  <p className="mt-2 text-copy text-muted">回首页看看精选路线，或粘贴攻略，排一条自己的路线。</p>
                   <div className="mt-6 flex flex-wrap justify-center gap-3">
                     <button
                       type="button"
@@ -918,6 +922,5 @@ function routeLoadErrorMessage(error) {
   if (status === 404) return '链接可能不完整，或者路书已经删了。';
   if (status === 410 || error?.code === 'ROUTEBOOK_DELETED') return '这份路书已经删除了，打不开，也不能再保存。';
   if (status === 403) return '没有权限查看这份路书，可能作者尚未公开。';
-  if (status) return `路书加载失败（HTTP ${status}）：${error?.message || '云端暂时连不上'}`;
-  return '网络连接失败，请检查网络后重试。';
+  return isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时没能加载这份路书，请稍后重试。';
 }

@@ -7,9 +7,9 @@
 
 /** Where a stop came from. `unknown` is used for routebooks saved before provenance existed. */
 export const STOP_ORIGINS = Object.freeze({
-  'user-guide': { label: '来自你的攻略', detail: '站点名称出现在你提供的攻略或必去清单里。', points: 20 },
-  'imported-source': { label: '来自导入来源', detail: '站点名称出现在平台读取并存证的导入来源里。', points: 15 },
-  editorial: { label: '编辑部选的点', detail: '运营编辑挑选的地点；营业时间和价格仍以现场为准。', points: 15 },
+  'user-guide': { label: '来自你的攻略', detail: '你提供的攻略或必去清单里提到了这里。', points: 20 },
+  'imported-source': { label: '来自导入的攻略', detail: '导入的攻略里提到了这里。', points: 15 },
+  editorial: { label: '编辑推荐', detail: '这个地方由编辑推荐，营业时间和价格以现场为准。', points: 15 },
   'user-added': { label: '你手动添加', detail: '这一站是你在编辑时添加或改名的。', points: 10 },
   model: { label: 'AI 加的站', detail: '你的输入里没有提到这一站，是 AI 补充的，出发前请自行核对。', points: 0 },
   unknown: { label: '来源未记录', detail: '这条路书保存时还没有记录站点来源。', points: 5 }
@@ -21,9 +21,7 @@ export const VERIFIED_FACT_POINTS = Object.freeze({ one: 10, twoOrMore: 20 });
 export const STOP_EVIDENCE_MAX = 100;
 
 export const TRUST_SCORE_EXPLANATION =
-  '资料核对分按站点平均：站点来源最多 40 分（来自你的攻略 20、导入来源 15、手动添加 10、AI 补充 0，命中运营已核对 POI 再加 20），' +
-  '坐标核对最多 40 分（已核对 POI 或地图服务精确定位 40、近似坐标 10），有证据且在有效期内的已核对事实最多 20 分。' +
-  '模型对自己的打分不计入。有真实 GPS 到达打卡后，真实打卡的权重逐步提高（最多 75%）。';
+  '每一站都看三项：地点来源最多 40 分，位置核对最多 40 分，查得到出处且近期有效的资料最多 20 分。各站取平均，AI 自评分不计入。';
 
 const VERIFIED_COORDINATE_SOURCES = new Set(['known-poi', 'amap-poi', 'amap-geocode', 'ops-poi']);
 const COARSE_COORDINATE_SOURCES = new Set(['city-center', 'region-center', 'country-center']);

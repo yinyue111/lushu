@@ -186,10 +186,15 @@ export function AccountProvider({ children, onProfileChanged }) {
       // Verified-email signups can self-reset via email anytime, so let them proceed immediately
       // without the hard-locked recovery-code wall; unverified accounts still see their codes first.
       const needsCodeWall = Boolean(recoveryCodes?.length && !nextAccount?.emailVerified);
-      const emailNudge = nextAccount?.emailVerified ? '' : '还没绑定邮箱：去「我的 → 账号」加一个，忘了密码能自己找回';
+      const emailNudge = nextAccount?.emailVerified
+        ? ''
+        : nextAccount?.emailMasked
+          ? '你已经填了邮箱。去「我的 → 账号」点「验证邮箱」，以后就能用它找回密码'
+          : '还没填写邮箱。去「我的 → 账号」点「添加邮箱」，以后就能用它找回密码';
       const registerOk = recoveryCodes?.length && nextAccount?.emailVerified ? '注册成功。备用恢复码可在「我的 → 账号」生成' : '';
-      const summary = [registerOk, claimSummary(claim), needsCodeWall ? '' : emailNudge].filter(Boolean).join('；');
-      if (summary) setToast(summary);
+      const claimNotice = claim?.error ? '暂时没能把这台设备上的草稿存进账号，请稍后再试' : claimSummary(claim);
+      const summary = [registerOk, claimNotice, needsCodeWall ? '' : emailNudge].filter(Boolean).join('。');
+      if (summary) setToast(`${summary}。`);
       if (needsCodeWall) setSheet({ view: 'codes', codes: recoveryCodes, afterRegister: true });
       else finish();
     },

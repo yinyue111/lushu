@@ -137,14 +137,17 @@ function rankedProducts(products, stops, city, limit, detail) {
         matchedStopId: hit.id ?? '',
         matchedStopName: hit.name,
         matchedDay: day,
-        matchReason: detail ? '对应当前景点' : `对应${label} · ${hit.name}`
+        matchReason: detail ? '与这站相关' : `与${label}的「${hit.name}」相关`
       });
     } else if (!isTicketProduct(item)) {
       const near = stops.find((stop) => productMatchesStop(item, stop, { allowArea: true }));
+      const cityReason = /酒店|住宿/.test(item.type) ? '同城酒店' : '同城玩乐';
       if (near) {
-        area.push({ ...item, matchLevel: 'area', matchReason: near.area ? `${near.area}周边` : detail ? '周边顺路' : '顺路住宿/玩乐' });
+        const areaName = String(near.area ?? '').trim();
+        const hasArea = areaName && areaName !== (city || item.city) && !/(?:核对点位|待确认片区|待确认)$/.test(areaName);
+        area.push({ ...item, matchLevel: 'area', matchReason: hasArea ? `${areaName}周边` : cityReason });
       } else if (canSuggestCity && item.city === city && /酒店|住宿|玩乐/.test(item.type)) {
-        generic.push({ ...item, matchLevel: 'city-generic', matchReason: /酒店|住宿/.test(item.type) ? '同城酒店参考' : '同城玩乐参考' });
+        generic.push({ ...item, matchLevel: 'city-generic', matchReason: cityReason });
       }
     }
   }

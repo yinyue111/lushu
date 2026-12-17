@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, ArrowLeft, Camera, Check, Flag, MapPin, ShieldCheck, X } from 'lucide-react';
 import { checkinPhotoUrl, getReviewShare } from '../../lib/api';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { decodeTripExecution, normalizeTripStops } from '../../lib/tripSession';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
@@ -14,7 +15,10 @@ export default function PublicReviewPage({ publicId, onBack }) {
     const ctrl = new AbortController();
     getReviewShare(publicId, ctrl.signal)
       .then((data) => setState({ loading: false, error: '', review: data.review }))
-      .catch((error) => setState({ loading: false, error: error.message, review: null }));
+      .catch((error) => {
+        if (ctrl.signal.aborted) return;
+        setState({ loading: false, error: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '', review: null });
+      });
     return () => ctrl.abort();
   }, [publicId]);
 
@@ -23,7 +27,7 @@ export default function PublicReviewPage({ publicId, onBack }) {
       <div className="grid min-h-[60vh] place-items-center px-4" role="status">
         <div className="flex flex-col items-center gap-3 text-muted">
           <Camera className="size-7 animate-pulse text-success" aria-hidden="true" />
-          <p className="text-sm font-semibold">正在读取旅程回顾...</p>
+          <p className="text-sm font-semibold">正在打开行程回顾…</p>
         </div>
       </div>
     );
@@ -36,7 +40,7 @@ export default function PublicReviewPage({ publicId, onBack }) {
             <AlertCircle className="size-6" aria-hidden="true" />
           </span>
           <h1 className="mt-3 text-xl font-extrabold">这份回顾暂时打不开</h1>
-          <p className="mt-1 text-sm text-muted">{state.error || '链接不存在或已失效'}</p>
+          <p className="mt-1 text-sm text-muted">{state.error || '这份回顾已失效，或原路线已不再公开。'}</p>
           <Button variant="outline" className="mt-4" onClick={onBack}>
             <ArrowLeft /> 返回首页
           </Button>
@@ -64,17 +68,17 @@ export default function PublicReviewPage({ publicId, onBack }) {
         <div className="absolute inset-0 -z-10 bg-[linear-gradient(135deg,#157a51_0%,#1e9e6a_45%,#1666c1_100%)]" aria-hidden="true" />
         <Flag className="absolute -right-6 -bottom-8 -z-10 size-48 text-white/10" strokeWidth={1.2} aria-hidden="true" />
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur">
-          <ShieldCheck className="size-3.5" aria-hidden="true" /> 真实走过的路线 · 体验反馈
+          <ShieldCheck className="size-3.5" aria-hidden="true" /> 行程回顾 · 打卡记录
         </span>
         <h1 className="mt-3 text-2xl leading-tight font-black tracking-tight lg:text-3xl">{routebook.title}</h1>
         <p className="mt-1 text-sm text-white/85">
           {routebook.city} · {stops.length} 站
         </p>
         <dl className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <HeroStat label="有效 GPS 到达率" value={`${displayStats.completionRate}%`} />
+          <HeroStat label="已确认到达" value={`${displayStats.completionRate}%`} />
           <HeroStat label="体验反馈" value={displayStats.feedbackCount} />
           <HeroStat label="踩坑" value={displayStats.pitfallCount} />
-          <HeroStat label="定位存疑" value={displayStats.lowConfidenceArrivalCount} />
+          <HeroStat label="未能确认到达" value={displayStats.lowConfidenceArrivalCount} />
         </dl>
       </section>
 
@@ -92,7 +96,7 @@ export default function PublicReviewPage({ publicId, onBack }) {
 
       <section className="mt-8" aria-labelledby="public-review-timeline">
         <h2 id="public-review-timeline" className="text-xl font-extrabold">
-          每一站的真实情况
+          每一站的记录
         </h2>
         <ol className="relative mt-4 grid gap-3 pl-9 before:absolute before:top-2 before:bottom-2 before:left-[13px] before:w-0.5 before:rounded-full before:bg-line">
           {stops.map((stop, index) => {
@@ -123,7 +127,7 @@ export default function PublicReviewPage({ publicId, onBack }) {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-2">
                         <strong className="truncate text-copy font-extrabold">{stop.name}</strong>
-                        <span className="num shrink-0 text-xs font-bold text-muted">{stop.time}</span>
+                        <span className="num shrink-0 text-xs font-bold text-muted">{stop.time && `计划 ${stop.time}`}</span>
                       </div>
                       {hasResult ? (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
@@ -250,13 +254,13 @@ function publicReviewEvidence(checkin, stop) {
   if (!checkin) return { kind: 'missing', badgeClass: 'badge-blue', label: '暂无反馈' };
   if (isVisitedFeedback(checkin)) {
     if (isValidGpsArrival(checkin)) {
-      return { kind: 'valid', badgeClass: 'badge-green', label: '有效 GPS 到达' };
+      return { kind: 'valid', badgeClass: 'badge-green', label: '已确认到达' };
     }
     const confidence = checkin.arrivalConfidence || checkin.arrival?.confidence;
-    if (confidence === 'weak') return { kind: 'low', badgeClass: 'badge-orange', label: 'GPS 到达置信度不足' };
-    if (confidence === 'invalid') return { kind: 'low', badgeClass: 'badge-orange', label: 'GPS 位置疑似偏离' };
+    if (confidence === 'weak') return { kind: 'low', badgeClass: 'badge-orange', label: '暂时无法确认到达' };
+    if (confidence === 'invalid') return { kind: 'low', badgeClass: 'badge-orange', label: '定位离这站较远' };
   }
-  return { kind: 'feedback', badgeClass: 'badge-blue', label: '体验反馈（未核对到达）' };
+  return { kind: 'feedback', badgeClass: 'badge-blue', label: '仅有体验反馈' };
 }
 
 function isVisitedFeedback(checkin) {

@@ -57,13 +57,13 @@ export default function PrintItineraryDialog({ routebook, onClose }) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         title="打印 / 存为 PDF 行程单"
-        description="按天分页的大字版 A4 行程单，可用高德扫码导航，遇到较长地址请搜索站名。"
+        description="按天分页的 A4 大字版行程单。扫码在高德地图查看地点，位置待确认时请按名称搜索。"
         className="max-w-2xl overflow-y-auto p-5"
       >
         <div className="flex items-center justify-between gap-2 border-b border-line pb-3">
           <div>
             <h2 className="text-lg font-extrabold text-ink">A4 随身打印行程单</h2>
-            <p className="text-xs text-muted">在系统打印窗口选择「另存为 PDF」即可导出高清 PDF 文件</p>
+            <p className="text-xs text-muted">在打印窗口选择「另存为 PDF」就能保存。</p>
           </div>
           <DialogClose asChild>
             <Button variant="ghost" size="icon" aria-label="关闭">
@@ -117,7 +117,7 @@ export default function PrintItineraryDialog({ routebook, onClose }) {
                         </div>
                         <div className="flex shrink-0 flex-col items-center">
                           <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: qrSvg }} />
-                          <span className="text-xs font-semibold text-muted">{qrSvg.includes('高德导航二维码') ? '扫码导航' : '高德搜站名'}</span>
+                          <span className="text-xs font-semibold text-muted">{qrSvg.includes('高德导航二维码') ? '扫码看位置' : '高德搜站名'}</span>
                         </div>
                       </li>
                     );

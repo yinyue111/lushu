@@ -3,7 +3,7 @@ import { adminGet, adminPost, query } from '../api';
 import { Button, Card, Field, Notice, Page, Table, formatTime, inputClass, useLoad } from '../ui';
 
 const FIELD_NAMES = { price: '门票/价格', hours: '开放时间' };
-const STATE_NAMES = { fresh: '有效', expiring: '30天内到期', expired: '已过期' };
+const STATE_NAMES = { fresh: '有效', expiring: '30 天内到期', expired: '已过期' };
 
 export default function VerifiedPlacesPage() {
   const [filters, setFilters] = useState({ city: '', status: '' });
@@ -108,7 +108,7 @@ export default function VerifiedPlacesPage() {
                 className={inputClass}
                 value={form.value}
                 onChange={(e) => setForm((f) => ({ ...f, value: e.target.value }))}
-                placeholder="如 免费（需提前7天预约） 或 09:00-17:00（周一闭馆）"
+                placeholder="如「免费（需提前 7 天预约）」或「09:00-17:00（周一闭馆）」"
                 required
               />
             )}
@@ -160,7 +160,7 @@ export default function VerifiedPlacesPage() {
               <select id={id} className={inputClass} value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
                 <option value="">全部状态</option>
                 <option value="fresh">有效期内</option>
-                <option value="expiring">30天内即将到期</option>
+                <option value="expiring">{STATE_NAMES.expiring}</option>
                 <option value="expired">已过期</option>
               </select>
             )}
@@ -188,7 +188,7 @@ export default function VerifiedPlacesPage() {
               render: (r) => (
                 <span className="flex flex-wrap gap-1.5">
                   <Button onClick={() => renewFact(r)} disabled={busy}>
-                    续期90天
+                    续期 90 天
                   </Button>
                   <Button variant="danger" onClick={() => removeFact(r)} disabled={busy}>
                     移除

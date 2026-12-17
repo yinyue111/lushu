@@ -72,11 +72,11 @@ export default function ShareVisibility({ routebook, publication, shareUrl, frie
                       checked={claimConfirmed}
                       onChange={(event) => setClaimConfirmed(event.target.checked)}
                     />
-                    <span>我就是原作者，或已取得原作者的公开授权（运营会核实，核实前不会公开）。</span>
+                    <span>我是原作者，或已取得原作者的公开授权。授权确认前，路书不会公开。</span>
                   </label>
                   <span>
                     <Button size="sm" variant="outline" disabled={!claimConfirmed || busy} onClick={onClaimAuthorship}>
-                      以原作者身份申请公开
+                      申请公开
                     </Button>
                   </span>
                 </span>

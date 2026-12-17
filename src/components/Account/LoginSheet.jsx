@@ -30,13 +30,15 @@ export default function LoginSheet({
   const [codesUnlocked, setCodesUnlocked] = useState(!afterRegister);
   const gated = Boolean(reason);
   const sheetTitle = view === 'login' && gated ? '登录后就能生成' : view === 'login' ? '登录' : TITLES[view];
+  const registrationHint =
+    registration === 'open' ? '用邮箱注册，就能生成路书，换设备也能接着看。' : registration === 'invite' ? '内测期间，注册需要邀请码。' : '';
   const description =
     view === 'codes'
       ? '忘了密码时，用其中一个就能重设。每个只能用一次。'
       : view === 'forgot'
         ? '用邮箱验证码，或注册时存下的恢复码，再设一个新密码。'
         : view === 'register'
-          ? reason || '填邮箱设个密码就能生成路书、跨设备同步，不用邀请码。'
+          ? registrationHint
           : reason || '随便逛不用登录。导入攻略、生成路书时需要账号。';
   const lockCodes = view === 'codes' && afterRegister && !codesUnlocked;
   return (
@@ -85,6 +87,36 @@ export default function LoginSheet({
   );
 }
 
+// Map account errors to display copy before the shared helper's message fallback.
+const ACCOUNT_ERROR_TEXT = {
+  INVALID_CREDENTIALS: '账号或密码不对，请检查后再试。',
+  INVALID_RECOVERY: '账号或恢复码不对，请检查后再试。',
+  ACCOUNT_DISABLED: '这个账号已停用。如有疑问，请联系我们。',
+  AUTH_LOCKED: '尝试次数过多，请稍后再试。',
+  EMAIL_CODE_REQUIRED: '请填邮箱收到的 6 位验证码。',
+  EMAIL_CODE_INVALID: '验证码不对或已过期，请重新获取。',
+  EMAIL_CODE_TOO_SOON: '验证码刚发过，请稍后再发。',
+  EMAIL_INVALID: '邮箱格式不对，请检查后再试。',
+  EMAIL_TAKEN: '这个邮箱已绑定其他账号。可以直接登录，或点「忘了密码」重设。',
+  EMAIL_UNCHANGED: '这是你现在的邮箱，请填写新邮箱。',
+  PHONE_INVALID: '请输入 11 位大陆手机号。',
+  PHONE_TAKEN: '这个手机号不能注册。如果是你的号码，可以直接登录或重设密码。',
+  INVITE_CODE_INVALID: '邀请码不对或已失效，请检查后再试。',
+  INVITE_CODE_REQUIRED: '内测期间，注册需要邀请码。',
+  REGISTRATION_CLOSED: '暂时不开放注册。已有账号可以直接登录。',
+  PASSWORD_REQUIRED: '请先填写当前密码。',
+  PASSWORD_MISMATCH: '当前密码不对，请重新填写。',
+  PASSWORD_TOO_SHORT: '密码太短，请多填几位。',
+  PASSWORD_TOO_LONG: '密码最多 72 位。',
+  PASSWORD_TOO_COMMON: '这个密码太常见，请换一个。',
+  PASSWORD_CONTAINS_PHONE: '密码里不要包含手机号。'
+};
+
+export function accountErrorText(error) {
+  const { name, code, status } = error ?? {};
+  return authErrorCopy({ name, code, status, message: ACCOUNT_ERROR_TEXT[code] || '这次操作没完成，请稍后再试。' });
+}
+
 /** @returns {[{ busy: boolean, error: string, code: string }, (task: () => Promise<void>) => Promise<void>]} */
 function useSubmit() {
   const [state, setState] = useState({ busy: false, error: '', code: '' });
@@ -94,7 +126,7 @@ function useSubmit() {
       await task();
       setState({ busy: false, error: '', code: '' });
     } catch (error) {
-      setState({ busy: false, error: authErrorCopy(error), code: error?.code || '' });
+      setState({ busy: false, error: accountErrorText(error), code: error?.code || '' });
     }
   };
   return [state, run];
@@ -278,7 +310,7 @@ export function EmailCodeField({ value, onChange, onSend, canSend, sentTo, label
     } catch (error) {
       const retry = Number(error?.retryAfterSeconds ?? error?.data?.retryAfterSeconds);
       if (error?.code === 'EMAIL_CODE_TOO_SOON' && retry > 0) setLeft(Math.min(retry, 3600));
-      setState({ busy: false, error: authErrorCopy(error) });
+      setState({ busy: false, error: accountErrorText(error) });
     }
   };
   return (
@@ -384,7 +416,7 @@ function RegisterForm({ registration, emailVerificationRequired, onAuthenticated
   const sendCode = async () => {
     if (!emailOk) {
       setErrors((current) => ({ ...current, email: '邮箱格式不对，检查一下' }));
-      throw Object.assign(new Error('先填好邮箱'), { status: 400 });
+      throw Object.assign(new Error('先填好邮箱'), { status: 400, code: 'EMAIL_INVALID' });
     }
     setErrors((current) => ({ ...current, email: '' }));
     const data = await sendRegisterCode(email.trim());
@@ -425,7 +457,7 @@ function RegisterForm({ registration, emailVerificationRequired, onAuthenticated
       )}
       <PasswordField value={password} onChange={setPassword} autoComplete="new-password" hint={PASSWORD_HINT} error={errors.password} />
       <PhoneField value={phone} onChange={setPhone} error={errors.phone} optional />
-      {registration === 'invite' && <TextField label="邀请码" value={inviteCode} onChange={setInviteCode} autoComplete="off" hint="内测阶段，注册需要邀请码" />}
+      {registration === 'invite' && <TextField label="邀请码" value={inviteCode} onChange={setInviteCode} autoComplete="off" />}
       <label className="flex items-start gap-2.5 text-sm text-ink-2">
         <input
           type="checkbox"
@@ -494,7 +526,7 @@ function ForgotByEmail({ onAuthenticated }) {
   const sendCode = async () => {
     if (!isEmail(email)) {
       setEmailError('邮箱格式不对，检查一下');
-      throw Object.assign(new Error('先填好邮箱'), { status: 400 });
+      throw Object.assign(new Error('先填好邮箱'), { status: 400, code: 'EMAIL_INVALID' });
     }
     setEmailError('');
     const data = await sendResetCode(email.trim());
@@ -505,7 +537,7 @@ function ForgotByEmail({ onAuthenticated }) {
     if (!isEmail(email)) return setEmailError('邮箱格式不对，检查一下');
     setEmailError('');
     run(async () => {
-      if (!/^\d{6}$/.test(emailCode)) throw Object.assign(new Error('请填邮箱收到的 6 位验证码'), { status: 400 });
+      if (!/^\d{6}$/.test(emailCode)) throw Object.assign(new Error('请填邮箱收到的 6 位验证码'), { status: 400, code: 'EMAIL_CODE_REQUIRED' });
       const data = await resetPasswordWithEmail({ email: email.trim(), emailCode, password });
       await onAuthenticated(data.account);
     });
@@ -600,7 +632,7 @@ export function RecoveryCodes({ codes = [], afterRegister = false, onConfirmed, 
     <div className="flex flex-col gap-4">
       {afterRegister && (
         <Notice tone="info" icon={Check}>
-          注册成功。恢复码只显示这一次，请先复制保存再继续（现在还关不掉）。
+          注册成功。恢复码只显示这一次，请先复制或抄下来，保存好再继续。
         </Notice>
       )}
       <ol ref={listRef} className="grid grid-cols-2 gap-2 rounded-card bg-canvas p-3" aria-label="恢复码">
@@ -617,9 +649,9 @@ export function RecoveryCodes({ codes = [], afterRegister = false, onConfirmed, 
         {copied ? <Check /> : <Copy />} {copied ? '已复制' : '复制全部'}
       </Button>
       <p className="sr-only" aria-live="polite">
-        {copied ? '恢复码已复制到剪贴板，可以点继续' : ''}
+        {copied ? '恢复码已复制，可以点「继续」了。' : ''}
       </p>
-      <p className="text-sm text-muted">别发给别人。忘了密码时靠它重设。</p>
+      <p className="text-sm text-muted">请保管好恢复码，不要发给别人。忘了密码时可以用它重设。</p>
       {!copied && (
         <label className="flex items-start gap-2.5 text-sm font-semibold text-ink-2">
           <input

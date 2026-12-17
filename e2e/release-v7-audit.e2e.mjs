@@ -312,13 +312,13 @@ try {
 
     // Home page + contrast on guest hint & city cards
     await page.goto(`${BASE}/`);
-    await page.getByText('生成专属路书需先登录', { exact: false }).waitFor();
+    await page.getByText('登录后就能排路线', { exact: false }).waitFor();
     await runAxeAndCopyCheck(page, `home-${width}`, { checkOverflow: is360 });
     const homeContrast = await measurePixelContrast(page, [
-      { label: `home-guest-hint-${width}`, selector: 'p', hasText: '生成专属路书需先登录' },
+      { label: `home-guest-hint-${width}`, selector: 'p', hasText: '登录后就能排路线' },
       { label: `home-hero-h1-${width}`, selector: 'h1' },
       { label: `home-city-card-${width}`, selector: 'figcaption strong' },
-      { label: `home-route-tag-${width}`, selector: 'article span', hasText: '还没人走过' }
+      { label: `home-route-tag-${width}`, selector: 'article span', hasText: '暂无评分' }
     ]);
     for (const c of homeContrast) {
       contrastSummary.push(c);
@@ -464,7 +464,7 @@ try {
     // Builder Step 1 (24-cap hint disappears after deleting 1 item) & Step 2 (default transport 公交地铁 + 步行, 6 options)
     await page.goto(`${BASE}/builder`);
     await page.getByRole('button', { name: /下一步/ }).click();
-    await page.getByRole('heading', { name: '把攻略和收藏丢进来' }).waitFor();
+    await page.getByRole('heading', { name: '导入攻略和收藏' }).waitFor();
     await runAxeAndCopyCheck(page, `builder-step1-${width}`, { checkOverflow: is360 });
 
     if (is360) {

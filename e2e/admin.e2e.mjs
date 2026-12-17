@@ -199,7 +199,7 @@ try {
   const modelCard = page.getByRole('region', { name: '模型' });
   await modelCard.getByLabel('模型名').first().fill('e2e-draft-model');
   await page.getByRole('button', { name: '试跑「轻快」' }).waitFor();
-  await page.getByText(/保存前先点下面的「试跑」/).waitFor();
+  await page.getByText(/请先试跑修改过的模型/).waitFor();
   assert.equal(await page.getByRole('button', { name: '保存为新版本' }).isDisabled(), true);
   await shot('12-config-model-needs-test-run');
   await page.reload({ waitUntil: 'load' });
@@ -273,19 +273,19 @@ try {
   // 11. user side: fallback marker, truthful source copy, report with a note → receipt + 「已反馈待复核」
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${BASE}/route/e2e-rb-c`);
-  await page.getByText(/本次由备用模型生成/).waitFor();
+  await page.getByText(/暂时用不了，这次自动换了/).waitFor();
   await page.getByText('人工核实门票').waitFor();
   await page.getByText('人工核实门票').click();
-  await page.getByText(/人工核实：运营人员按来源核对过/).waitFor();
+  await page.getByText(/已人工核实，具体以现场和官方公告为准/).waitFor();
   await axe('user-route');
   await shot('20-user-route-fallback-and-verified');
   const hoursFact = page.locator('li', { hasText: '开放时间：09:00-17:00' }).last();
   await hoursFact.getByText(/开放时间：09:00-17:00/).click();
-  await hoursFact.getByText('2 个来源说法一致才会显示。以现场和官方公告为准。').waitFor();
-  await hoursFact.getByRole('button', { name: '这条不对，报告有误' }).click();
+  await hoursFact.getByText('2 个来源的说法一致，具体以现场和官方公告为准。').waitFor();
+  await hoursFact.getByRole('button', { name: '反馈有误' }).click();
   await hoursFact.getByLabel(/哪里不对/).fill('E2E：现场看到的是 10 点开门');
   await hoursFact.getByRole('button', { name: '提交反馈' }).click();
-  await page.getByText(/已收到你的反馈（回执号/).waitFor();
+  await page.getByText(/已收到你的反馈/).waitFor();
   await page.getByText('已反馈待复核').first().waitFor();
   await axe('user-report-receipt');
   await shot('21-user-report-receipt');

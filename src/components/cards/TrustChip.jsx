@@ -22,7 +22,7 @@ export function TrustChip({ routebook, size = 'sm', className = '', curated = fa
   }
   return (
     <Chip tone="sky" size={size} className={className}>
-      <ShieldQuestion /> {curated ? '编辑推荐 · 还没人走过' : '还没人走过'}
+      <ShieldQuestion /> {curated ? '编辑推荐 · 暂无评分' : '暂无评分'}
     </Chip>
   );
 }

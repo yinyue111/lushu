@@ -662,7 +662,7 @@ export const routebookRoutes = [
     const account = await requestAccount(req);
     if (!account?.user) throw createHttpError('请先登录账号', 401, 'LOGIN_REQUIRED');
     const to = accountEmail(account.user);
-    if (!to) throw createHttpError('当前账号尚未绑定邮箱，请先在「我的 → 账号」绑定邮箱，或使用日历文件提醒', 409, 'REMINDER_EMAIL_MISSING');
+    if (!to) throw createHttpError('邮件没发出。请到「我的 → 账号」绑定邮箱，或直接用「日历提醒」。', 409, 'REMINDER_EMAIL_MISSING');
     const { savedRoutebook } = await readableRoutebook(req, params.id);
     const travelDate = savedRoutebook.travelDate || savedRoutebook.constraints?.date || '待定日期';
     const stops = Array.isArray(savedRoutebook.stops) ? savedRoutebook.stops : [];
@@ -679,7 +679,7 @@ export const routebookRoutes = [
         : []),
       ...(savedRoutebook.constraints?.departureTime || savedRoutebook.constraints?.departureHub
         ? [
-            `• 末日返程：${savedRoutebook.constraints.departureTime || ''} ${savedRoutebook.constraints.departureHub || ''}（建议提前 75 分钟动身去车站）`.trim()
+            `• 最后一天返程（请提前确认路程，留出安检时间）：${savedRoutebook.constraints.departureTime || ''} ${savedRoutebook.constraints.departureHub || ''}`.trim()
           ]
         : []),
       ...(bookingNames.length ? [`• 建议提前关注预约/闭馆：${bookingNames.join('、')}`] : []),

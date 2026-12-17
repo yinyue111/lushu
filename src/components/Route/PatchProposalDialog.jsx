@@ -28,12 +28,12 @@ export default function PatchProposalDialog({ patchState, onApply, onDismiss }) 
   return (
     <Dialog open onOpenChange={(open) => !open && onDismiss?.()}>
       <DialogContent
-        title={patchState.busy ? (isAll ? 'AI 正在微调整本路线' : 'AI 正在重排这一天') : '看看调整前后的对比，要用这个安排吗？'}
+        title={patchState.busy ? (isAll ? 'AI 正在调整行程' : 'AI 正在重排这一天') : '看看调整前后的对比，要用这个安排吗？'}
         description={
           patchState.busy
             ? isAll
-              ? '正在按你的要求统筹各天顺序与站点，大约 30–60 秒。'
-              : '大约 20–45 秒，其他天不会变。'
+              ? '正在重新安排每天去哪儿、先去哪儿，约需 30–60 秒。'
+              : '约需 20–45 秒，其他天不会变。'
             : proposal?.summary || '确认后才会写进路书，用了之后也能撤销。'
         }
       >
@@ -58,7 +58,7 @@ export default function PatchProposalDialog({ patchState, onApply, onDismiss }) 
               </span>
               {diff.addedCount > 0 && <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-success-ink">新增 {diff.addedCount} 站</span>}
               {diff.removedCount > 0 && <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-primary-strong">移除 {diff.removedCount} 站</span>}
-              {diff.movedCount > 0 && <span className="rounded-full bg-lemon-soft px-2.5 py-0.5 text-lemon-ink">调整时间或天次 {diff.movedCount} 站</span>}
+              {diff.movedCount > 0 && <span className="rounded-full bg-lemon-soft px-2.5 py-0.5 text-lemon-ink">{diff.movedCount} 站改了时间或日期</span>}
             </div>
 
             <div className="max-h-72 space-y-3 overflow-auto rounded-card bg-canvas p-3 text-sm">
@@ -112,7 +112,7 @@ export default function PatchProposalDialog({ patchState, onApply, onDismiss }) 
             )}
             <p className="mt-2 text-meta text-muted">
               <Sparkles className="mr-1 inline size-3.5" aria-hidden="true" />
-              用了之后也能点「撤销」退回。本次预览已消耗 1 次微调额度。
+              用这个安排后也能点「撤销」。这次预览已用掉 1 次微调。
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <Button variant="outline" onClick={onDismiss}>

@@ -1,4 +1,4 @@
-import { NETWORK_ERROR_KEPT_TEXT } from './networkCopy.js';
+import { isNetworkFailure, NETWORK_ERROR_KEPT_TEXT } from './networkCopy.js';
 // Client side of async routebook generation (server: server/ai/generationJobs.mjs).
 // Keeps the running job id in localStorage so a reload or leaving the builder
 // resumes the same job instead of starting (and paying for) a new one.
@@ -138,15 +138,13 @@ export function generationEtaText(job, elapsedMs, fallbackMode = '') {
   const fallbackRange = mode === 'fast' ? '20–45 秒' : '2–3 分钟';
   const range = String(estimate.typicalRange || fallbackRange).trim() || fallbackRange;
   const p50 = Number(estimate.p50Ms) || 0;
-  const typical = p50 && estimate.sampleSize >= 3 ? `大约 ${range}（最近 ${estimate.sampleSize} 次中位数 ${formatDuration(p50)}）` : `大约 ${range}`;
+  const typical = `大约 ${range}`;
   // Mid of the typical band: used only to decide "still on track" vs "slower than usual".
   const reference = p50 || (mode === 'fast' ? 32000 : 135000);
-  const timeoutMs = Number(job?.timeoutMs) || (mode === 'fast' ? 120000 : 480000);
-  const timeoutText = timeoutMs < 120000 ? `${Math.round(timeoutMs / 1000)} 秒` : `${Math.max(1, Math.round(timeoutMs / 60000))} 分钟`;
   let remaining = '';
-  if (elapsedMs < reference * 0.85) remaining = '正在生成中';
-  else if (elapsedMs < reference * 1.25) remaining = '快好了';
-  else remaining = `比平时慢一些，仍在等待；超过 ${timeoutText}会自动停止，不会一直卡住`;
+  if (elapsedMs < reference * 0.85) remaining = '正在排路线…';
+  else if (elapsedMs < reference * 1.25) remaining = '还在排路线…';
+  else remaining = '这次比平时慢一点，还在排路线，可以先去看看别的，稍后再回来。';
   return { typical, remaining };
 }
 
@@ -161,32 +159,35 @@ export function lastAttemptText(iso) {
   return `最后一次尝试：${at.getMonth() + 1}月${at.getDate()}日 ${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
+function quotaDetail({ message = '', retryAfterSeconds, details }) {
+  // 当前接口把次数和时间窗口写在错误描述里，只取该格式的数字。
+  const limit = /每\s*(\d+)\s*小时\s*(\d+)\s*次/.exec(message);
+  const deep = /^「细品」/.test(message);
+  const quota = limit ? `${deep ? '「细品」' : ''}每 ${limit[1]} 小时最多生成 ${limit[2]} 次。` : `${deep ? '「细品」' : ''}当前生成次数已达上限，`;
+  const seconds = Number(retryAfterSeconds ?? details?.retryAfterSeconds);
+  const retry = Number.isFinite(seconds) && seconds > 0 ? `请等 ${formatDuration(seconds * 1000)}再试。` : '请稍后再试。';
+  return quota + retry + (deep ? '也可以先用「轻快」。' : '');
+}
+
 /** Friendly copy for a failed job / request error. */
 export function generationFailureCopy(error) {
   const code = String(error?.code ?? '');
-  // 细品's model is down or too slow: say so plainly and point at 轻快 (a different model).
-  if (error?.suggestFast === true && error?.fallbackTried?.mode === 'fast') {
-    return {
-      title: '「细品」的模型这次没响应',
-      detail: '「细品」的模型服务暂时不可用，已经自动换「轻快」试过一次，也没成功。建议过一会儿再试。'
-    };
-  }
+  if (isNetworkFailure(error)) return { title: '没连上网络', detail: NETWORK_ERROR_KEPT_TEXT };
   if (error?.suggestFast === true) {
     return {
-      title: '「细品」的模型这次没响应',
+      title: '「细品」这次没排出来',
       detail:
-        code === 'MODEL_TIMEOUT' || code === 'MODEL_STALLED'
-          ? '「细品」的模型在等待上限内没有返回结果，已自动停止。可以用「轻快」马上重试（用的是另一个模型，通常不到 1 分钟）。'
-          : '「细品」的模型服务暂时不可用。可以用「轻快」马上重试（用的是另一个模型，通常不到 1 分钟）。'
+        error?.fallbackTried?.mode === 'fast'
+          ? '已经自动换「轻快」试过一次，也没排出来。你填的内容还在，过一会儿再试吧。'
+          : '你填的内容都还在。可以换「轻快」再试一次，通常不到 1 分钟。'
     };
   }
   switch (code) {
     case 'MODEL_ERROR':
       return { title: '这次没排出来', detail: 'AI 这次没响应，路书没生成，你填的都还在。' };
     case 'MODEL_STALLED':
-      return { title: '模型卡住了', detail: '模型很久没有输出，已自动停止。可以稍后再试。' };
     case 'MODEL_TIMEOUT':
-      return { title: '模型这次太慢了', detail: '模型服务在等待上限内没有返回结果，已自动停止。可以稍后再试，或减少天数和必去地点后重试。' };
+      return { title: '这次没能生成路书', detail: '等得太久，已自动停止。你填的内容还在，可以再试一次，或减少几处必去地点。' };
     case 'MODEL_BAD_OUTPUT':
     case 'MODEL_OUTPUT_TRUNCATED':
     case 'MODEL_OUTPUT_INCOMPLETE':
@@ -195,23 +196,21 @@ export function generationFailureCopy(error) {
     case 'MODEL_FETCH_FAILED':
       return { title: '这次没排出来', detail: 'AI 这次没响应，路书没生成，你填的都还在。' };
     case 'GENERATION_QUOTA_EXCEEDED':
-      return { title: '今天的生成次数用完了', detail: error?.message || '请稍后再试。' };
+      return { title: '生成次数已达上限', detail: quotaDetail(error) };
     case 'GENERATION_JOBS_BUSY':
-      return { title: '已有路书正在生成', detail: error?.message || '请等它完成或取消后再试。' };
+      return { title: '已有路书正在生成', detail: '你填的内容还在，这次没有开始生成新的路书。' };
     case 'GENERATION_JOB_NOT_FOUND':
-      return { title: '生成任务已失效', detail: '服务可能刚重启，这次的进度没有保留下来。你的攻略和偏好还在，重新生成即可。' };
+      return { title: '生成进度已失效', detail: '这次的生成进度没有保留下来。你的攻略和偏好都还在，重新生成就行。' };
     case 'ACCESS_CODE_REQUIRED':
       return { title: '需要访问码', detail: '请在右上角「高级设置」里填写访问码后再生成。你填的攻略和偏好都还在。' };
     case 'ACCESS_CODE_INVALID':
       return { title: '访问码不对', detail: '请在右上角「高级设置」里检查访问码后重试。你填的攻略和偏好都还在。' };
-    case 'NETWORK_OFFLINE':
-      return { title: '没连上网络', detail: NETWORK_ERROR_KEPT_TEXT };
     case 'LOCAL_ONLY':
-      return { title: '这个站点暂未开放在线生成', detail: '可以先看看现成的路书。' };
+      return { title: '暂未开放在线生成', detail: '可以先看看现成的路书。' };
     case 'RATE_LIMITED':
-      return { title: '操作有点频繁', detail: '请稍等一分钟再试。' };
+      return { title: '操作有点频繁', detail: '你填的内容还在。' };
     default:
-      return { title: '这次没能生成路书', detail: error?.message || '请稍后重试。' };
+      return { title: '这次没能生成路书', detail: '你填的内容还在，请稍后重试。' };
   }
 }
 
@@ -222,5 +221,8 @@ export function isAccessCodeError(error) {
 
 /** One hint line under the failure detail; mentions 细品 only when switching is actually offered. */
 export function retryHintText(failure, mode) {
+  if (failure?.code === 'GENERATION_QUOTA_EXCEEDED') return '';
+  if (failure?.code === 'GENERATION_JOBS_BUSY') return '等这份路书生成完，或取消后再试。';
+  if (failure?.code === 'RATE_LIMITED') return '请稍等 1 分钟再试。';
   return failure?.suggestDeep && mode === 'fast' ? '可以马上再试一次，或者换「细品」慢慢排（大约 2–3 分钟）。' : '可以马上再试一次。';
 }

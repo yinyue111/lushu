@@ -56,7 +56,7 @@ function installGlobals() {
 }
 
 test('OFFLINE_LOGOUT_TEXT matches exact required copy', () => {
-  assert.equal(OFFLINE_LOGOUT_TEXT, '网络不通，本机资料已清掉；联网后请再退出一次，才算彻底退出');
+  assert.equal(OFFLINE_LOGOUT_TEXT, '这台设备已清理账号资料，但还没确认退出。联网后如果仍显示已登录，请再退出一次。');
   assert.equal(OFFLINE_LOGOUT_TEXT.includes('没能连上服务器'), false);
 });
 

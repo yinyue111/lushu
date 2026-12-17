@@ -4,6 +4,10 @@
  * Never silently mutates — UI always confirms or previews Diff first.
  */
 
+function displayDay(text) {
+  return String(text).replace(/\bDay\s*(\d+)\b/gi, '第 $1 天');
+}
+
 function shortInstructionPreview(raw) {
   const oneLine = raw.replace(/\s+/g, ' ').trim();
   return oneLine.length > 26 ? `${oneLine.slice(0, 26)}…` : oneLine;
@@ -59,7 +63,7 @@ export function parseAdjustIntent(text, ctx = {}) {
     return {
       kind: 'move_stop_day',
       confidence: 0.9,
-      label: `把「${named}」移到 ${day}`,
+      label: `把「${named}」移到${displayDay(day)}`,
       params: { stopName: named, day },
       level: 'L1'
     };
@@ -105,7 +109,7 @@ export function parseAdjustIntent(text, ctx = {}) {
     return {
       kind: 'delete_day',
       confidence: 0.88,
-      label: `删除 ${day}`,
+      label: `删除${displayDay(day)}`,
       params: { day },
       level: 'L1'
     };
@@ -115,7 +119,7 @@ export function parseAdjustIntent(text, ctx = {}) {
     return {
       kind: 'merge_days',
       confidence: 0.78,
-      label: `把 ${days[1]} 并进 ${days[0]}`,
+      label: `把${displayDay(days[1])}并进${displayDay(days[0])}`,
       params: { fromDay: days[1], toDay: days[0] },
       level: 'L1'
     };
@@ -125,16 +129,16 @@ export function parseAdjustIntent(text, ctx = {}) {
   const hasComplexAddOrReplace = /加一|加个|新增|塞进|推荐|顺便去/.test(raw) || (!isModeSwitchVerb && /换成|替换/.test(raw)) || Boolean(named);
   if (!hasComplexAddOrReplace && raw.length <= 34) {
     if (/少走路|少步行|不想走太多路/.test(raw)) {
-      return { kind: 'mode_reorder', confidence: 0.9, label: '按「少走路」规则重排（保留饭点与车站衔接）', params: { mode: '少走路' }, level: 'L1' };
+      return { kind: 'mode_reorder', confidence: 0.9, label: '按「少走路」重排，尽量保留饭点，兼顾到达和返程', params: { mode: '少走路' }, level: 'L1' };
     }
     if (/雨天|下雨|室内备选|室内方案/.test(raw)) {
-      return { kind: 'mode_reorder', confidence: 0.9, label: '按「雨天」规则重排（保留饭点与车站衔接）', params: { mode: '雨天' }, level: 'L1' };
+      return { kind: 'mode_reorder', confidence: 0.9, label: '按「雨天」重排，尽量保留饭点，兼顾到达和返程', params: { mode: '雨天' }, level: 'L1' };
     }
     if (/低预算|省钱|便宜点/.test(raw)) {
-      return { kind: 'mode_reorder', confidence: 0.88, label: '按「低预算」规则重排（保留饭点与车站衔接）', params: { mode: '低预算' }, level: 'L1' };
+      return { kind: 'mode_reorder', confidence: 0.88, label: '按「低预算」重排，尽量保留饭点，兼顾到达和返程', params: { mode: '低预算' }, level: 'L1' };
     }
     if (/亲子|带娃|带小孩/.test(raw)) {
-      return { kind: 'mode_reorder', confidence: 0.88, label: '按「亲子」规则重排（保留饭点与车站衔接）', params: { mode: '亲子' }, level: 'L1' };
+      return { kind: 'mode_reorder', confidence: 0.88, label: '按「亲子」重排，尽量保留饭点，兼顾到达和返程', params: { mode: '亲子' }, level: 'L1' };
     }
   }
 
@@ -152,7 +156,7 @@ export function parseAdjustIntent(text, ctx = {}) {
       return {
         kind: 'shift_day_start',
         confidence: 0.9,
-        label: shiftDay ? `把 ${shiftDay} 出发与后续站点顺延 1 小时` : '把各天出发与后续站点顺延 1 小时',
+        label: shiftDay ? `把${displayDay(shiftDay)}的出发时间和后续行程推迟 1 小时` : '把每天的出发时间和后续行程推迟 1 小时',
         params: { deltaMinutes: 60, ...(shiftDay ? { day: shiftDay } : {}) },
         level: 'L1'
       };
@@ -161,7 +165,7 @@ export function parseAdjustIntent(text, ctx = {}) {
       return {
         kind: 'shift_day_start',
         confidence: 0.88,
-        label: shiftDay ? `把 ${shiftDay} 出发时间提前 1 小时` : '把各天出发时间提前 1 小时',
+        label: shiftDay ? `把${displayDay(shiftDay)}的出发时间提前 1 小时` : '把每天的出发时间提前 1 小时',
         params: { deltaMinutes: -60, ...(shiftDay ? { day: shiftDay } : {}) },
         level: 'L1'
       };
@@ -182,9 +186,7 @@ export function parseAdjustIntent(text, ctx = {}) {
       return {
         kind: 'update_transit_window',
         confidence: 0.9,
-        label: isDeparture
-          ? `更新末日返程时间窗为 ${clock}${hub ? `（${hub}）` : ''}`
-          : `更新首日到达时间窗为 ${clock}${hub ? `（${hub}）` : ''} 并顺延冲突站点`,
+        label: isDeparture ? `最后一天改为 ${clock} ${hub ? `从${hub}` : ''}返程` : `第 1 天改为 ${clock} ${hub ? `到${hub}` : '到达'}，来不及去的站往后排`,
         params: isDeparture ? { departureTime: clock, ...(hub ? { departureHub: hub } : {}) } : { arrivalTime: clock, ...(hub ? { arrivalHub: hub } : {}) },
         level: 'L1'
       };
@@ -196,12 +198,12 @@ export function parseAdjustIntent(text, ctx = {}) {
   const isSingleDayTarget = Boolean(day) && !mentionsWholeBook;
   const scopeType = isSingleDayTarget || days.length <= 1 ? 'day' : 'all';
   const targetDay = scopeType === 'day' ? day || ctx.activeDay || days[0] || 'Day 1' : null;
-  const preview = shortInstructionPreview(raw);
+  const preview = shortInstructionPreview(displayDay(raw));
 
   return {
     kind: 'ai_patch',
     confidence: 0.84,
-    label: scopeType === 'all' ? `AI 调整整本路线：「${preview}」` : `AI 调整 ${targetDay}：「${preview}」`,
+    label: scopeType === 'all' ? `请 AI 调整整份行程：「${preview}」` : `请 AI 调整${displayDay(targetDay)}：「${preview}」`,
     params: {
       scopeType,
       day: targetDay,
@@ -285,7 +287,7 @@ export function buildProposalDiff(beforeStops = [], proposal = null) {
     const nextDay = stop.day || 'Day 1';
     if (prevDay !== nextDay) {
       movedCount += 1;
-      return { ...stop, diffTag: `从 ${prevDay} 移来`, diffTone: 'moved' };
+      return { ...stop, diffTag: `从${displayDay(prevDay)}移来`, diffTone: 'moved' };
     }
     if (prev.time && stop.time && !sameScheduleTime(prev.time, stop.time)) {
       movedCount += 1;

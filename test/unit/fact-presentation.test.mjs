@@ -15,12 +15,12 @@ test('reported operator-verified value shows only the review state, with a truth
   assert.equal(view.label, '');
   assert.doesNotMatch(view.display, /人工核实/);
   assert.equal(view.display, '开放时间：09:00-17:00 · 2026-10-13');
-  assert.equal(view.reviewNote, '当前显示的是上次人工核实的值');
+  assert.equal(view.reviewNote, '上次由人工核实');
 });
 
 test('reported automatic values say where the value came from', () => {
-  assert.equal(factPresentation({ reported: true, display: 'x', sources: src(3) }).reviewNote, '当前显示的是自动核对的值（3 个来源一致）');
-  assert.equal(factPresentation({ reported: true, display: 'x', sources: src(1) }).reviewNote, '当前显示的是自动查到的值（只有 1 个来源）');
+  assert.equal(factPresentation({ reported: true, display: 'x', sources: src(3) }).reviewNote, '上次自动核对时，3 个来源一致');
+  assert.equal(factPresentation({ reported: true, display: 'x', sources: src(1) }).reviewNote, '上次自动查询时，只有 1 个来源');
   assert.equal(factPresentation({ reported: true, display: 'x', sources: src(1) }).label, '');
 });
 

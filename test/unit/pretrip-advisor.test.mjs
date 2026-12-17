@@ -39,7 +39,7 @@ test('analyzePreTripReadiness detects Monday closure conflicts and suggests day 
   assert.equal(mondayResult.closureConflicts[0].weekdayLabel, '周一');
   assert.equal(mondayResult.closureConflicts[0].suggestedDay, 'Day 2');
   assert.equal(mondayResult.reservationPlans.length, 1);
-  assert.match(mondayResult.reservationPlans[0].hint, /距该站还有 2 天 · 已进入参考预约窗口（建议提前 3 天预约）/);
+  assert.match(mondayResult.reservationPlans[0].hint, /2 天后到访 · 现在可以去看看能不能约（建议提前 3 天预约）/);
 
   const saturdayResult = analyzePreTripReadiness(
     { ...routebook, constraints: { date: '2026-11-28' } },

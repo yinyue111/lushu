@@ -47,10 +47,10 @@ test('photo requests send credentials only for the requested access mode, never 
     assert.equal(call.url, '/api/checkin-photos/photo_fixture');
     assert.equal(call.options.cache, 'no-store');
   }
-  await assert.rejects(fetchCheckinPhoto('../private'), /照片标识无效/);
+  await assert.rejects(fetchCheckinPhoto('../private'), /照片链接无效/);
   assert.equal(calls.length, 3);
   globalThis.fetch = async () => new Response(JSON.stringify({ error: '照片不存在', code: 'PHOTO_NOT_FOUND' }), { status: 404 });
   await assert.rejects(fetchCheckinPhoto('photo_fixture'), { status: 404, code: 'PHOTO_NOT_FOUND' });
   globalThis.fetch = async () => new Response('<html>not a photo</html>', { headers: { 'content-type': 'text/html' } });
-  await assert.rejects(fetchCheckinPhoto('photo_fixture'), /照片响应格式不正确/);
+  await assert.rejects(fetchCheckinPhoto('photo_fixture'), /照片没能显示/);
 });

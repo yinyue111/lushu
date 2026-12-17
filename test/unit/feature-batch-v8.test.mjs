@@ -72,8 +72,8 @@ test('transit window presets, prompt scheduleRules, and pre-trip conflict checks
   const windowInfo = analyzeTransitWindow(stops, ['Day 1', 'Day 2'], sanitized.constraints);
   assert.equal(windowInfo.hasWindow, true);
   assert.equal(windowInfo.leaveByClock, '16:15');
-  assert.match(windowInfo.arrivalConflict, /紧贴 10:30 到站时间/);
-  assert.match(windowInfo.departureConflict, /距 17:30 返程较紧/);
+  assert.match(windowInfo.arrivalConflict, /距 10:30 到达只留了 \d+ 分钟赶路/);
+  assert.match(windowInfo.departureConflict, /17:30 返程.*17:45/);
 
   const breakdown = summarizeCostByCategory(stops);
   assert.match(breakdown.text, /门票 约 10 元 · 餐饮 约 50 元/);

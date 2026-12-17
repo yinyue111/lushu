@@ -5,7 +5,8 @@ import { createPoiCorrection, getPoiKnowledge } from '../../lib/api';
 import { canonicalTelemetryRouteId, recordProductClick, recordProductExposure } from '../../lib/productTelemetry';
 import { useVisibleOnce } from '../../lib/useVisibleOnce';
 import { getProfile } from '../../lib/profile';
-import { productsForPoiDetail, useProductCards } from '../../lib/products';
+import { isTongchengProduct, productsForPoiDetail, useProductCards } from '../../lib/products';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
 import { clickStorageKey, safeWriteJsonStorage } from '../../lib/storage';
 import { amapNameSearchUrl, coordinateReviewLabel, isNavigableCoordinate } from '../../lib/coordinates';
 import { trustedCities } from '../../lib/content';
@@ -94,16 +95,15 @@ export default function PoiDetail({ stop, routebook, onClose, products = undefin
       clickedAt: new Date().toISOString()
     };
     const existing = safeReadClicks();
-    if (!safeWriteJsonStorage(clickStorageKey(profile.id), [payload, ...existing].slice(0, 100))) {
-      setMessage('链接已打开，正在记录这次点击');
-    }
+    safeWriteJsonStorage(clickStorageKey(profile.id), [payload, ...existing].slice(0, 100));
+    setMessage(isTongchengProduct(item) ? '正在打开同程…' : '');
     recordProductClick(payload).catch(() => {});
     window.open(item.url, '_blank', 'noopener,noreferrer');
   }
 
   function openInMap() {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setMessage('需要网络：联网后才能打开高德地图');
+      setMessage(NETWORK_ERROR_TEXT);
       return;
     }
     if (!canNavigate) {
@@ -129,11 +129,11 @@ export default function PoiDetail({ stop, routebook, onClose, products = undefin
         currentValue: `${stop.verify}；${stop.risk}`,
         ...correction
       });
-      setMessage('已提交，运营核对后会更新');
+      setMessage('已收到你的纠错反馈，核对后再决定是否更新。');
       setShowCorrection(false);
       setCorrection({ field: '开放时间', suggestedValue: '', reason: '' });
     } catch (error) {
-      setMessage(`提交失败：${error.message}`);
+      setMessage(isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '没提交成功。你填的内容还在，请稍后再试。');
     }
   }
 
@@ -166,7 +166,7 @@ export default function PoiDetail({ stop, routebook, onClose, products = undefin
       </div>
 
       {(realFeedback.hasData || realFeedback.correctionCount > 0) && (
-        <Section title="真实人群与排队">
+        <Section title="游客最近怎么说">
           {realFeedback.hasData && (
             <ul className="grid gap-2 rounded-tile bg-canvas p-3.5 text-sm text-ink-2">
               {realFeedback.audienceText && (
@@ -214,7 +214,7 @@ export default function PoiDetail({ stop, routebook, onClose, products = undefin
       </Section>
 
       {(evidence.length > 0 || approvedKnowledge.length > 0) && (
-        <Section title="来源与已审纠错" icon={FileSearch}>
+        <Section title="信息来源与纠错记录" icon={FileSearch}>
           <div className="grid gap-2 sm:grid-cols-2">
             {evidence.slice(0, 4).map((item) => (
               <EvidenceCard
@@ -222,14 +222,14 @@ export default function PoiDetail({ stop, routebook, onClose, products = undefin
                 href={item.url}
                 tag={item.platform || (item.type === 'matched-source' ? '来源提到' : '路线来源')}
                 title={item.label}
-                detail={item.detail || '来源只作为规划线索，出发前仍需复核。'}
+                detail={item.detail || '攻略内容只用于安排路线，出发前请再确认。'}
               />
             ))}
             {approvedKnowledge.map((item) => (
               <EvidenceCard
                 key={item.correctionId || item.id}
                 approved
-                tag="运营已审"
+                tag="已核对"
                 title={item.field || '综合信息'}
                 detail={`${item.value || item.suggestedValue || ''}${item.reason ? `；依据：${item.reason}` : ''}`}
               />
@@ -313,7 +313,9 @@ export default function PoiDetail({ stop, routebook, onClose, products = undefin
           <h3 id="poi-products-title" className="flex items-center gap-1.5 text-copy font-extrabold">
             <Ticket className="size-4 text-muted" aria-hidden="true" /> 相关门票与商品
           </h3>
-          <p className="mt-1 mb-3 text-meta text-muted">价格与余量以落地页为准</p>
+          <p className="mt-1 mb-3 text-meta text-muted">
+            {relatedProducts.every(isTongchengProduct) ? '价格和余量以同程页面为准。' : '价格和余量以预订页面为准。'}
+          </p>
           <div className={cn('grid grid-cols-1 gap-3', relatedProducts.length > 1 && 'sm:grid-cols-2')}>
             {relatedProducts.map((item, index) => (
               <PoiProductCard
@@ -512,7 +514,7 @@ function buildEvidence(stop, routebook) {
   return selected.slice(0, 3).map((source, index) => ({
     id: `${source.platform || 'source'}-${index}`,
     type: matched.length ? 'matched-source' : 'route-source',
-    label: `${source.platform || '导入来源'}｜来源预测 ${sourcePredictionLabel(source)}`,
+    label: `${source.platform || '导入的攻略'}｜攻略参考分 ${sourcePredictionLabel(source)}`,
     detail: matched.length
       ? source.title || source.description || source.excerpt || '来源里提到了这一站。'
       : `这条来源讲的是整条路线，摘要里没直接提到「${stopName}」。${source.title || source.description || ''}`,
@@ -532,6 +534,7 @@ function buildPoiTrustState(stop, city) {
   const trust = stop?.poiTrust;
   // verified 判定收敛到 trust.js 唯一出口，禁止在组件内重复实现阈值判断。
   const { sampleCount, score, verified } = evaluatePoiTrustSample(trust);
+  const validArrivals = Math.max(0, Number(trust?.validArrivals) || 0);
 
   if (!trustedCities.includes(city)) {
     return {
@@ -547,7 +550,6 @@ function buildPoiTrustState(stop, city) {
   }
 
   if (verified) {
-    const validArrivals = Math.max(0, Number(trust?.validArrivals) || 0);
     const pitfallRate =
       trust?.pitfallRate == null || !Number.isFinite(Number(trust.pitfallRate)) ? null : Math.max(0, Math.min(100, Number(trust.pitfallRate)));
     return {
@@ -555,9 +557,13 @@ function buildPoiTrustState(stop, city) {
       badgeClass: 'badge-green',
       verified: true,
       value: String(Math.round(score)),
-      label: `POI 可信 ${Math.round(score)}`,
-      detailLabel: trust?.label || '不同的人打卡核对',
-      detail: [trust?.freshnessLabel, `${sampleCount} 个人有效打卡`, `有效到达 ${validArrivals} 次`, pitfallRate == null ? '' : `踩坑率 ${pitfallRate}%`]
+      label: `可信分 ${Math.round(score)}`,
+      detailLabel: '游客打卡',
+      detail: [
+        trust?.freshnessLabel,
+        validArrivals ? `${sampleCount} 人到场，共打卡 ${validArrivals} 次` : `${sampleCount} 人到场打卡`,
+        pitfallRate == null ? '' : `踩坑率 ${pitfallRate}%`
+      ]
         .filter(Boolean)
         .join(' · '),
       score
@@ -567,40 +573,24 @@ function buildPoiTrustState(stop, city) {
   const placeChecked = stop?.provenance?.reviewedPoi === true || stop?.provenance?.origin === 'editorial';
   const coordVerified = coordinateVerificationLevel(stop) === 'verified';
 
-  if (placeChecked) {
-    return {
-      tone: 'verified',
-      badgeClass: 'badge-green',
-      verified: false,
-      value: '地点已核对',
-      label: '地点已核对',
-      detailLabel: '地点位置已核对 · 暂无足够打卡评分',
-      detail: `已有 ${Math.min(sampleCount, PUBLIC_TRUST_SAMPLE_THRESHOLD)}/${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人到场打卡，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后展示实测排队与评分。`,
-      score: null
-    };
-  }
-
-  if (coordVerified) {
-    return {
-      tone: 'verified',
-      badgeClass: 'badge-green',
-      verified: false,
-      value: '定位已核对',
-      label: '定位已核对',
-      detailLabel: '地图坐标已定位 · 暂无足够打卡评分',
-      detail: `坐标已通过地图核对，具体出入口出发前可再看一眼；满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人打卡后展示评分。`,
-      score: null
-    };
-  }
-
+  const checked = placeChecked || coordVerified;
+  const label = placeChecked ? '地点已核对' : coordVerified ? '定位已核对' : '地点待核对';
+  const detail =
+    sampleCount >= PUBLIC_TRUST_SAMPLE_THRESHOLD
+      ? `已有 ${sampleCount} 人到场打卡，暂时还没有可信分。`
+      : sampleCount
+        ? `已有 ${sampleCount} 人到场打卡，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才显示可信分。`
+        : validArrivals
+          ? `到场打卡 ${validArrivals} 次，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才显示可信分。`
+          : `还没有人到场打卡，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后显示可信分。`;
   return {
-    tone: 'prediction',
-    badgeClass: 'badge-blue',
+    tone: checked ? 'verified' : 'prediction',
+    badgeClass: checked ? 'badge-green' : 'badge-blue',
     verified: false,
-    value: '待核对',
-    label: '地点待核对',
-    detailLabel: '打卡的人还不够',
-    detail: `已有 ${Math.min(sampleCount, PUBLIC_TRUST_SAMPLE_THRESHOLD)}/${PUBLIC_TRUST_SAMPLE_THRESHOLD} 个人有效打卡，够数后再打分。`,
+    value: checked ? label : '待核对',
+    label,
+    detailLabel: '暂无评分',
+    detail,
     score: null
   };
 }
@@ -609,4 +599,4 @@ function buildPoiTrustState(stop, city) {
 // audienceBreakdown:[{label,count,share}] / queueMinutesMedian / costMedian
 // / crowdLevel / latestFeedbackAt / recentCorrectionCount。
 // share 契约固定为 0-100 的整数百分比，这里只做 clamp，不再做小数/百分比启发式换算。
-// 无任何真实数据时 hasData=false，页面只展示「待真实打卡验证」，不编造占比。
+// 无反馈数据时 hasData=false，页面不展示占比。

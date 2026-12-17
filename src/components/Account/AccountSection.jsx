@@ -7,8 +7,8 @@ import { cn } from '../ui/cn';
 import { useAccount } from './AccountProvider';
 import { changePassword, confirmChangeEmail, deleteAccount, exportAccount, regenerateRecoveryCodes, sendChangeEmailCode } from '../../lib/accountApi';
 import { clearLocalProfileData } from '../../lib/profileData';
-import { EmailCodeField } from './LoginSheet';
-import { authErrorCopy, isEmail, PASSWORD_HINT } from '../../lib/accountCopy';
+import { accountErrorText, EmailCodeField } from './LoginSheet';
+import { isEmail, PASSWORD_HINT } from '../../lib/accountCopy';
 
 /** Account block on the My page: login entry for guests, account controls once signed in. */
 export function AccountSection() {
@@ -57,7 +57,7 @@ function SignedIn({ account }) {
       URL.revokeObjectURL(url);
       setMessage('已导出。文件里没有密码和恢复码。');
     } catch (error) {
-      setMessage(authErrorCopy(error));
+      setMessage(accountErrorText(error));
     }
   };
   return (
@@ -76,7 +76,7 @@ function SignedIn({ account }) {
                   account.emailVerified ? 'bg-success-soft text-success-ink' : 'bg-warn-soft text-warn-ink'
                 )}
               >
-                {account.emailVerified ? '邮箱已验证' : '邮箱未验证'}
+                {account.emailVerified ? '已绑定' : '待确认'}
               </span>
             </p>
           )}
@@ -92,14 +92,12 @@ function SignedIn({ account }) {
       </div>
       {!account.emailVerified && (
         <Notice className="mt-3" tone="info" icon={Mail}>
-          {account.emailMasked
-            ? '邮箱还没验证。验证后，忘了密码可以用邮箱自己找回，也能用邮箱登录。' // copy-lint-ignore 邮箱验证是账号流程的专有说法，不是信息核对
-            : '加个邮箱吧：忘了密码可以用邮箱自己找回，也能用邮箱登录。'}
+          {account.emailMasked ? '你已经填了邮箱。点「验证邮箱」，以后就能用它登录和找回密码。' : '还没填写邮箱。点「添加邮箱」，以后就能用它登录和找回密码。'}
         </Notice>
       )}
       {account.recoveryCodesLeft <= 2 && (
         <Notice className="mt-3" tone="warn">
-          恢复码快用完了。重新生成一组，忘了密码时才找得回来。
+          恢复码只剩 {account.recoveryCodesLeft} 个了，建议重新生成一组备用。
         </Notice>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -167,7 +165,7 @@ function SignedIn({ account }) {
           submitLabel="注销并删除"
           danger
           confirmPhrase="注销"
-          note="会删除账号、路书、行程、打卡和照片，不能撤销。已经分享出去、被别人保存的副本不在删除范围内。"
+          note="会删除账号、路书、行程、打卡和照片，不能撤销。已经分享出去、被别人保存的副本不在删除范围内。运营备份中的副本最多保留 30 天，之后清除。"
           onSubmit={async (current) => {
             const deletedProfileId = account?.profileId;
             await deleteAccount(current);
@@ -201,7 +199,7 @@ function PasswordPanel({ submitLabel, note, withNew = false, danger = false, con
       await onSubmit(current, next);
       setState({ busy: false, error: '' });
     } catch (error) {
-      setState({ busy: false, error: authErrorCopy(error) });
+      setState({ busy: false, error: accountErrorText(error) });
     }
   };
   return (
@@ -281,8 +279,8 @@ function EmailPanel({ account, onDone }) {
   const passwordId = useId();
   const adding = !account.emailVerified;
   const send = async () => {
-    if (!isEmail(email)) throw Object.assign(new Error('邮箱格式不对，检查一下'), { status: 400 });
-    if (!password) throw Object.assign(new Error('先填当前密码'), { status: 400 });
+    if (!isEmail(email)) throw Object.assign(new Error('邮箱格式不对，检查一下'), { status: 400, code: 'EMAIL_INVALID' });
+    if (!password) throw Object.assign(new Error('先填当前密码'), { status: 400, code: 'PASSWORD_REQUIRED' });
     const data = await sendChangeEmailCode(email.trim(), password);
     setSentTo(data.emailMasked || email.trim());
   };
@@ -294,13 +292,17 @@ function EmailPanel({ account, onDone }) {
       setState({ busy: false, error: '' });
       onDone(data.account, adding);
     } catch (error) {
-      setState({ busy: false, error: authErrorCopy(error) });
+      setState({ busy: false, error: accountErrorText(error) });
     }
   };
   return (
     <form className="mt-4 grid gap-3 rounded-card bg-canvas p-4" onSubmit={submit} noValidate>
       <p className="text-sm text-ink-2">
-        {adding ? '填一个常用邮箱，我们发个验证码确认是你的。' : `现在的邮箱是 ${account.emailMasked}。换成新邮箱后，旧邮箱会收到一封通知。`}
+        {adding
+          ? account.emailMasked
+            ? `请完整填写 ${account.emailMasked}，我们会把验证码发到这个邮箱。`
+            : '填一个常用邮箱，我们发个验证码确认是你的。'
+          : `现在的邮箱是 ${account.emailMasked}。换成新邮箱后，旧邮箱会收到一封通知。`}
       </p>
       <label htmlFor={emailId} className="text-sm font-bold text-ink-2">
         {adding ? '邮箱' : '新邮箱'}
@@ -333,7 +335,7 @@ function EmailPanel({ account, onDone }) {
         </Notice>
       )}
       <Button type="submit" size="sm" variant="dark" className="justify-self-start" disabled={state.busy || code.length !== 6}>
-        {adding ? '绑定邮箱' : '换成新邮箱'}
+        {adding ? (account.emailMasked ? '验证邮箱' : '绑定邮箱') : '换成新邮箱'}
       </Button>
     </form>
   );

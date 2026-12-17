@@ -9,10 +9,6 @@ export function factPresentation(claim) {
   if (!claim?.reported) {
     return { label: ops ? '人工核实' : '已核对', display: raw, reviewNote: '' };
   }
-  const reviewNote = ops
-    ? '当前显示的是上次人工核实的值'
-    : n >= 2
-      ? `当前显示的是自动核对的值（${n} 个来源一致）`
-      : '当前显示的是自动查到的值（只有 1 个来源）';
+  const reviewNote = ops ? '上次由人工核实' : n >= 2 ? `上次自动核对时，${n} 个来源一致` : '上次自动查询时，只有 1 个来源';
   return { label: '', display: raw.replace(/ · 人工核实(?= · |$)/, ''), reviewNote };
 }

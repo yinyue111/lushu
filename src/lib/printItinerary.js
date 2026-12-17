@@ -72,7 +72,7 @@ export function buildPrintableItineraryHtml(routebook) {
               <div class="stop-meta">${escapeHtml(meta)}</div>
               ${tip ? `<div class="stop-tip">留意：${escapeHtml(tip)}</div>` : ''}
             </div>
-            <div class="stop-qr">${qrSvg}${qrSvg.includes('高德导航二维码') ? '<span>扫码导航</span>' : ''}</div>
+            <div class="stop-qr">${qrSvg}${qrSvg.includes('高德导航二维码') ? '<span>扫码查看地点</span>' : ''}</div>
           </div>`;
         })
         .join('');
@@ -86,7 +86,7 @@ export function buildPrintableItineraryHtml(routebook) {
         </header>
         ${routebook?.summary && dIdx === 0 ? `<p class="summary">${escapeHtml(routebook.summary)}</p>` : ''}
         <div class="stop-list">${rows}</div>
-        <footer class="sheet-foot">手机相机或高德地图扫右侧二维码即可直接导航到对应站点 · 由可信路书生成</footer>
+        <footer class="sheet-foot">用手机扫描右侧二维码，在高德地图查看地点或搜索站名。</footer>
       </section>`;
     })
     .filter(Boolean)

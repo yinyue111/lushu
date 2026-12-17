@@ -20,8 +20,8 @@ test('delete middle day: later days shift down, no stops added', () => {
     ]
   );
   assert.deepEqual(r.removedDays, ['Day 2']);
-  assert.match(r.validation.detail, /依次顺延/);
-  assert.match(r.validation.detail, /没有为补满天数添加新站/);
+  assert.match(r.validation.detail, /按顺序重新编号/);
+  assert.match(r.validation.detail, /共 2 天/);
 });
 
 test('merge Day 1 into Day 2: one day left, labelled Day 1', () => {

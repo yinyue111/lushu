@@ -32,4 +32,4 @@ export function formatCostUnknownNote(cost = {}) {
   return `另有 ${unknownCostCount} 次没有单价`;
 }
 
-export const COST_ESTIMATE_BIAS_HINT = '按官方标价估算；命中缓存时偏高，超长上下文时偏低';
+export const COST_ESTIMATE_BIAS_HINT = '按配置的单价估算。命中缓存时可能偏高，上下文超长时可能偏低。';

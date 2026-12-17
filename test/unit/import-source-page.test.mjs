@@ -34,7 +34,7 @@ test('English network errors become Chinese reasons; Chinese messages pass throu
 test('import status is shown in Chinese, never the raw enum', () => {
   assert.equal(importStatusLabel('fetched'), '已读取公开内容');
   assert.equal(importStatusLabel('unavailable', 'too-little'), '内容太少，读不到攻略');
-  assert.equal(importStatusLabel('unavailable'), '页面已删除或需登录');
+  assert.equal(importStatusLabel('unavailable'), '暂时无法查看');
   assert.equal(importStatusLabel('weird'), '状态待补充');
 });
 

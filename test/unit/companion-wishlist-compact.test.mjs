@@ -38,7 +38,7 @@ test('suggestCompactPlan prefers elastic dining/buffer stops over pre-reserved m
   assert.ok(suggestion);
   assert.equal(suggestion.stop.id, 's2');
   assert.equal(suggestion.savedMinutes, 90);
-  assert.match(suggestion.reason, /餐饮|缓冲/);
+  assert.match(suggestion.reason, /晚点再去|省下/);
 });
 
 test('companionFeedback persists unlisted friend votes and claims and formats group summary', () => {

@@ -17,12 +17,17 @@ export function getRouteTrustPresentation(routebook) {
     displayScore >= 0 &&
     displayScore <= 100;
   const metaLabel = typeof meta.label === 'string' && meta.label.trim() ? meta.label.trim() : '';
-  const label = verified ? metaLabel || '真实打卡核对可信分' : metaLabel || '资料核对';
+  // 旧路书的标签可能含过时的人数，进度只按当前打卡数展示。
+  const label = verified
+    ? metaLabel.replace(/打卡验证可信分/g, '打卡核对可信分') || '真实打卡核对可信分'
+    : !metaLabel || /还没有?人(?:走过|打卡)|人才评分/.test(metaLabel)
+      ? '资料核对'
+      : metaLabel;
   const sampleProgressText = verified
     ? ''
     : sampleCount > 0
-      ? `已有 ${Math.min(sampleCount, PUBLIC_TRUST_SAMPLE_THRESHOLD)}/${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人打卡（满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才评分）`
-      : `还没人打卡（满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人才评分）`;
+      ? `已有 ${Math.min(sampleCount, PUBLIC_TRUST_SAMPLE_THRESHOLD)} 人打卡确认到达，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后显示可信分`
+      : `还没有人打卡确认到达，满 ${PUBLIC_TRUST_SAMPLE_THRESHOLD} 人后显示可信分`;
 
   return {
     verified,
@@ -40,7 +45,7 @@ export function getRouteTrustPresentation(routebook) {
 // 必须复用这里的状态，禁止在组件内重新实现徽章判断。
 // tone: 'trial'（非首批可信城市，人工复核前不输出任何可信文案与数值）
 //     | 'verified'（严格满足服务端 publicTrustMeta 契约，可展示真实可信分）
-//     | 'prediction'（其余一律按预测处理，不虚标「已验证」）。
+//     | 'prediction'（其余一律按预测处理，不虚标「已核对」）。
 export function getRouteTrustBadgeState(routebook) {
   if (!trustedCities.includes(routebook?.city)) {
     return {
@@ -83,7 +88,7 @@ export function getRouteTrustBadgeState(routebook) {
 }
 
 // 站点级 verified 判定的唯一出口：独立有效样本达到 PUBLIC_TRUST_SAMPLE_THRESHOLD
-// 且 score 为 0-100 的合法数值才算已验证。所有组件禁止重复实现该判定。
+// 且 score 为 0-100 的合法数值才算已核对。所有组件禁止重复实现该判定。
 export function evaluatePoiTrustSample(poiTrust) {
   const sampleCount = Number.isInteger(poiTrust?.sampleCount) && poiTrust.sampleCount > 0 ? poiTrust.sampleCount : 0;
   const rawScore = poiTrust?.score;
@@ -106,7 +111,7 @@ export function getStopTrustBadge(stop, routeTone) {
   }
   const { score, verified } = evaluatePoiTrustSample(stop?.poiTrust);
   if (verified) {
-    return { tone: 'verified', badgeClass: 'badge-green', verified: true, value: String(Math.round(score)), label: `POI 可信 ${Math.round(score)}` };
+    return { tone: 'verified', badgeClass: 'badge-green', verified: true, value: String(Math.round(score)), label: `可信分 ${Math.round(score)}` };
   }
   const catalogChecked =
     stop?.provenance?.origin === 'editorial' ||
@@ -124,7 +129,7 @@ export function getStopTrustBadge(stop, routeTone) {
 }
 
 // 可信指标遮罩：路线未达 verified 时，带「可信/预测/均分/评分/得分」字样的指标
-// 一律遮罩为待验证/待复核，避免把预测数值当成真实数据展示。
+// 一律遮罩为待核对/待复核，避免把预测数值当成真实数据展示。
 export function maskTrustMetrics(metrics = [], routeTone, limit = 6) {
   return metrics.slice(0, limit).map((metric) => {
     if (routeTone === 'verified' || !/(可信|预测|均分|评分|得分)/.test(String(metric?.label ?? ''))) return metric;

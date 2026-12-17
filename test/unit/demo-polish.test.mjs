@@ -196,9 +196,9 @@ test('reservation window follows each stop date and hours coverage excludes disp
   assert.equal(report.closureConflicts[0].reason, '按常规规则周一可能闭馆（节假日以官方公告为准）');
   assert.deepEqual(detectClosedWeekdays({ name: '甲馆' }, [{ reported: true, value: '周一闭馆' }]).weekdays, []);
   assert.deepEqual(extractReservationLeadInfo(book.stops[1]), { hint: '建议提前 1 天预约', leadDays: 1 });
-  assert.equal(report.reservationPlans[0].hint, '距该站还有 3 天 · 建议提前 1 天预约');
-  assert.match(check(20).reservationPlans[0].hint, /距该站还有 1 天 · 已进入参考预约窗口/);
-  assert.match(check(21).reservationPlans[0].hint, /今天游览/);
+  assert.equal(report.reservationPlans[0].hint, '3 天后到访 · 建议提前 1 天预约');
+  assert.match(check(20).reservationPlans[0].hint, /明天到访 · 现在可以去看看能不能约/);
+  assert.match(check(21).reservationPlans[0].hint, /今天到访/);
 });
 
 test('cost categories exclude pending AI prices and infer only simple attraction tickets', () => {

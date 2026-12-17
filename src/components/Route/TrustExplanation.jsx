@@ -1,4 +1,5 @@
-import { TRUST_SCORE_EXPLANATION, routeEvidenceScore } from '../../lib/trustSignals';
+import { routeEvidenceScore } from '../../lib/trustSignals';
+import { getRouteTrustBadgeState } from '../../lib/trust';
 
 /**
  * "可信分怎么算" with the actual numbers behind this route's evidence score.
@@ -8,14 +9,12 @@ import { TRUST_SCORE_EXPLANATION, routeEvidenceScore } from '../../lib/trustSign
 export default function TrustExplanation({ routebook }) {
   const computed = routeEvidenceScore(routebook?.stops ?? []);
   const breakdown = routebook?.trustMeta?.evidenceBreakdown ?? computed.breakdown;
-  // Only surface a numeric score in the summary once real check-in samples reached the verified threshold,
-  // so it never contradicts RouteStats' "暂无评分 · 走过的人打卡后显示".
-  const verifiedScore = routebook?.trustMeta?.source === 'verified-feedback' ? (routebook?.trustMeta?.displayScore ?? null) : null;
+  const { score: verifiedScore } = getRouteTrustBadgeState(routebook);
   const origins = breakdown?.origins ?? {};
   const parts = [
     ['来自你的攻略', origins['user-guide']],
-    ['来自导入来源', origins['imported-source']],
-    ['编辑部选的点', origins.editorial],
+    ['来自导入的攻略', origins['imported-source']],
+    ['编辑推荐', origins.editorial],
     ['手动添加', origins['user-added']],
     ['AI 补充', origins.model],
     ['来源未记录', origins.unknown]
@@ -23,17 +22,20 @@ export default function TrustExplanation({ routebook }) {
   return (
     <details className="mt-8 rounded-tile bg-canvas p-4 text-meta leading-relaxed text-muted">
       <summary className="cursor-pointer font-bold text-ink-2">可信分怎么算{verifiedScore != null ? `（当前 ${verifiedScore} 分）` : ''}</summary>
-      <p className="mt-2">{routebook?.trustMeta?.explanation || TRUST_SCORE_EXPLANATION}</p>
+      <p className="mt-2">
+        每站的资料分由三部分组成。地点来源和核对情况最多 40 分，位置准确度最多 40 分，有出处且仍有效的信息最多 20 分。整条路线取各站平均分。满 3
+        人到场打卡后才显示可信分，打卡反馈最多占 75%。AI 自评分不计入。
+      </p>
       {breakdown?.stopCount > 0 && (
         <ul className="mt-2 grid gap-1 pl-4">
           <li>站点来源：{parts.map(([label, count]) => `${label} ${count} 站`).join('，') || '—'}</li>
           <li>
-            命中已核对地点 {breakdown.reviewedPoiCount}/{breakdown.stopCount} 站；精确定位 {breakdown.verifiedCoordinateCount}/{breakdown.stopCount} 站
+            地点已核对 {breakdown.reviewedPoiCount}/{breakdown.stopCount} 站，定位已核对 {breakdown.verifiedCoordinateCount}/{breakdown.stopCount} 站
           </li>
-          <li>有证据且在有效期内的已核对的事实：{breakdown.verifiedFactStopCount} 站</li>
+          <li>{breakdown.verifiedFactStopCount} 站有已核对且仍有效的信息</li>
         </ul>
       )}
-      <p className="mt-2">模型对自己的打分不计入；AI 写的提示单独标为“AI 提示（未确认）”。</p>
+      <p className="mt-2">AI 提示会单独标出，供你参考。</p>
     </details>
   );
 }

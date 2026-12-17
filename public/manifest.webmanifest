@@ -2,7 +2,7 @@
   "id": "/",
   "name": "AI 可信路书",
   "short_name": "可信路书",
-  "description": "把攻略整理成可编辑、可执行、可验证的个人路书。",
+  "description": "把收藏的攻略排成能照着走的路书，随时能改，出发前还能核对。",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",

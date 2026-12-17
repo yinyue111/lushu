@@ -66,7 +66,7 @@ test('a job the server no longer knows surfaces as an error instead of polling f
     }),
     /gone/
   );
-  assert.match(generationFailureCopy(error).title, /任务已失效/);
+  assert.match(generationFailureCopy(error).title, /进度已失效/);
 });
 
 test('wait copy is honest: one ETA line per mode, no contradictory remaining', () => {
@@ -74,17 +74,17 @@ test('wait copy is honest: one ETA line per mode, no contradictory remaining', (
   assert.equal(formatDuration(147000), '2 分 27 秒');
   const noSamples = generationEtaText({ mode: 'deep', estimate: { typicalRange: '2–3 分钟', sampleSize: 1, p50Ms: null }, timeoutMs: 300000 }, 10000);
   assert.equal(noSamples.typical, '大约 2–3 分钟');
-  assert.equal(noSamples.remaining, '正在生成中');
+  assert.equal(noSamples.remaining, '正在排路线…');
   const fast = generationEtaText({ mode: 'fast', estimate: { typicalRange: '20–45 秒', sampleSize: 1 }, timeoutMs: 120000 }, 5000);
   assert.equal(fast.typical, '大约 20–45 秒');
-  assert.equal(fast.remaining, '正在生成中');
+  assert.equal(fast.remaining, '正在排路线…');
   const withSamples = generationEtaText({ mode: 'deep', estimate: { typicalRange: '2–3 分钟', sampleSize: 4, p50Ms: 147000 }, timeoutMs: 300000 }, 100000);
-  assert.match(withSamples.typical, /最近 4 次中位数 2 分 27 秒/);
-  assert.equal(withSamples.remaining, '正在生成中');
+  assert.equal(withSamples.typical, '大约 2–3 分钟');
+  assert.equal(withSamples.remaining, '正在排路线…');
   const almost = generationEtaText({ mode: 'deep', estimate: { typicalRange: '2–3 分钟', sampleSize: 4, p50Ms: 147000 }, timeoutMs: 300000 }, 140000);
-  assert.equal(almost.remaining, '快好了');
+  assert.equal(almost.remaining, '还在排路线…');
   const slow = generationEtaText({ mode: 'deep', estimate: { sampleSize: 4, p50Ms: 147000 }, timeoutMs: 300000 }, 200000);
-  assert.match(slow.remaining, /超过 5 分钟会自动停止/);
+  assert.match(slow.remaining, /比平时慢一点/);
 });
 
 test('failure copy is specific for timeouts, access codes and quota', () => {
@@ -93,5 +93,5 @@ test('failure copy is specific for timeouts, access codes and quota', () => {
   assert.match(generationFailureCopy({ code: 'ACCESS_CODE_INVALID' }).detail, /高级设置/);
   assert.match(generationFailureCopy({ code: 'LOCAL_ONLY' }).title, /暂未开放/);
   assert.match(generationFailureCopy({ code: 'GENERATION_QUOTA_EXCEEDED', message: '生成次数已达上限' }).detail, /上限/);
-  assert.equal(generationFailureCopy({ message: '别的错误' }).detail, '别的错误');
+  assert.equal(generationFailureCopy({ message: '别的错误' }).detail, '你填的内容还在，请稍后重试。');
 });

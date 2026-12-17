@@ -292,12 +292,12 @@ export function calculateExpenseSplit({ stops = [], latestByStop = new Map(), tr
 export function formatExpenseSplitSummary(city, title, result) {
   if (!result || !(result.totalCents > 0)) return '';
   const head = `【${city ? `${city} · ` : ''}${title || '同行旅程'} AA 账单】`;
-  const stat = `共记账 ${result.entries.length} 笔 · 合计 ${result.totalYuan} 元 · ${result.travelers.length} 人人均约 ${result.perPersonYuan} 元`;
+  const stat = `${result.travelers.length} 人同行 · 共 ${result.entries.length} 笔 · 合计 ${result.totalYuan} 元 · 人均约 ${result.perPersonYuan} 元`;
   const items = result.entries.map(
     (e, i) => `${i + 1}. ${e.title}：${formatYuan(Math.round(e.amount * 100))} 元（${e.paidBy}付，${e.splitWith.join('、')}分摊）`
   );
   const transferBlock = result.transfers.length
-    ? ['结清转账方案：', ...result.transfers.map((t) => `• ${t.from} 转给 ${t.to}：${t.amountYuan} 元`)]
-    : ['结清状态：各人垫付与应分摊刚好持平，无需转账'];
+    ? ['建议这样转账：', ...result.transfers.map((t) => `• ${t.from} 转给 ${t.to}：${t.amountYuan} 元`)]
+    : ['大家垫付的和该分摊的金额相同，不用转账。'];
   return [head, stat, '', ...items, '', ...transferBlock].join('\n');
 }

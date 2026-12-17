@@ -30,6 +30,7 @@ export function MyAccountPanel({
   const { enabled: accountsEnabled, required: loginRequired, account } = useAccount();
   // With accounts on, the account (not this device's token) carries sync, logout and deletion.
   const legacyDeviceAccount = !account && !loginRequired;
+  const hasCloudProfile = Boolean(profile.profileAccessToken);
   const set = (key) => (event) => setProfile((prev) => ({ ...prev, [key]: event.target.value }));
   const setList = (key) => (event) => setProfile((prev) => ({ ...prev, [key]: event.target.value.split(/[、,\s]+/).filter(Boolean) }));
   return (
@@ -39,27 +40,18 @@ export function MyAccountPanel({
         {accountsEnabled && <AccountSection />}
         {!accountsEnabled && (
           <section className="rounded-panel border border-line bg-white p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold">正式账号</h2>
-                <p className="mt-1 text-sm text-muted">
-                  {profile.identityBound
-                    ? `当前资料保留已有身份记录：${profile.identity?.label || '已绑定身份'}；新的短信或微信绑定暂未开放。`
-                    : '短信验证码和微信登录还没接入，所以现在不收集手机号或微信 OpenID。可以继续用本机资料，并用下面的恢复码换设备。'}
-                </p>
-              </div>
-              <span className="shrink-0 rounded-full bg-sky-soft px-2.5 py-1 text-xs font-bold text-sky-ink">
-                {profile.identityBound ? '已有记录' : '即将开放'}
-              </span>
-            </div>
+            <h2 className="text-lg font-extrabold">账号功能暂未开放</h2>
+            <p className="mt-1 text-sm text-muted">{profile.identityBound ? '之前绑定的资料仍然保留。' : '你可以继续使用这台设备上的资料。'}</p>
           </section>
         )}
         {legacyDeviceAccount && (
           <>
             <section className="rounded-panel border border-line bg-white p-5">
-              <h2 className="text-lg font-extrabold">这台设备上的资料</h2>
+              <h2 className="text-lg font-extrabold">{hasCloudProfile ? '已开启云端同步' : '这台设备上的资料'}</h2>
               <p className="mt-1 text-sm text-muted">
-                你还没登录，路书只存在这台设备上。导出不含访问凭据。注销会删除当前服务中的资料、照片和本机副本；已被他人下载及运营备份中的副本不在即时删除范围。{' '}
+                {hasCloudProfile
+                  ? '注销会删除云端资料、照片和本机副本，无法撤销。别人下载的副本不会被删除。运营备份中的副本最多保留 30 天，之后清除。'
+                  : '资料只保存在这台设备上。删除后无法恢复，建议先导出备份。'}{' '}
                 <a className="underline" href="/privacy">
                   查看隐私说明（草案）与定位授权
                 </a>
@@ -68,21 +60,15 @@ export function MyAccountPanel({
                 <Button type="button" size="sm" variant="outline" disabled={syncBusy} onClick={onExport}>
                   <Download /> 导出资料
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={syncBusy || (Boolean(profile.profileAccessToken) && !profile.identityBound)}
-                  onClick={onLogout}
-                >
-                  <LogOut /> 退出本机身份
+                <Button type="button" size="sm" variant="outline" disabled={syncBusy || (hasCloudProfile && !profile.identityBound)} onClick={onLogout}>
+                  <LogOut /> 退出这台设备
                 </Button>
                 <Button type="button" size="sm" variant="outline" disabled={syncBusy} onClick={onDelete}>
-                  <Trash2 /> 删除本机资料
+                  <Trash2 /> {hasCloudProfile ? '注销并删除' : '删除本机资料'}
                 </Button>
               </div>
-              {profile.profileAccessToken && !profile.identityBound && (
-                <p className="mt-2 text-xs text-muted">当前为恢复码账号，撤销凭据后无法重新登录，因此暂不支持直接退出；可先导出，再注销。</p>
+              {hasCloudProfile && !profile.identityBound && (
+                <p className="mt-2 text-xs text-muted">你正在用恢复码同步资料，直接退出后无法重新登录。要停用账号，可以先导出资料，再注销。</p>
               )}
             </section>
 
@@ -92,7 +78,7 @@ export function MyAccountPanel({
                   <h2 className="flex items-center gap-1.5 text-lg font-extrabold">
                     <KeyRound className="size-[18px] text-primary-strong" aria-hidden="true" /> 换设备继续用
                   </h2>
-                  <p className="mt-1 text-sm text-muted">恢复码等于账号钥匙，别发到群聊、评论区或公开笔记。</p>
+                  <p className="mt-1 text-sm text-muted">请保管好恢复码，不要发给别人。恢复成功后，旧设备将无法继续访问此账号。</p>
                 </div>
                 <Button type="button" size="sm" variant="outline" disabled={syncBusy} onClick={() => onPrepareSyncCode({ copy: Boolean(syncCode) })}>
                   <Copy /> {syncCode ? '复制恢复码' : '生成恢复码'}
@@ -175,7 +161,11 @@ export function MyAccountPanel({
                 setProfile((previous) => ({ ...previous, cloudRegistrationConsentAt: event.target.checked ? new Date().toISOString() : '' }))
               }
             />
-            <span>同意将资料和旅行记录同步到云端，用于跨设备继续行程。未开启时仅保存在本机；已开启后可在下方注销并删除。</span>
+            <span>
+              {hasCloudProfile
+                ? '资料和旅行记录已开启云端同步。要删除云端和本机资料，请点「注销并删除」。'
+                : '同意将资料和旅行记录同步到云端，方便换设备后继续行程。未开启时，资料只保存在这台设备上。'}
+            </span>
           </label>
         )}
         <p role="status" aria-live="polite" aria-atomic="true" className="text-sm font-semibold text-ink-2 [&:not(:empty)]:mt-3">

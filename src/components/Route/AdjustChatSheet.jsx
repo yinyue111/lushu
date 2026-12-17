@@ -70,7 +70,7 @@ export default function AdjustChatSheet({ routebook, activeDay = undefined, onCl
     }
     setPending({
       intent,
-      confirmLabel: '去重新生成',
+      confirmLabel: '重新排路线',
       run: intent
     });
   }
@@ -85,7 +85,7 @@ export default function AdjustChatSheet({ routebook, activeDay = undefined, onCl
 
   return (
     <>
-      <Sheet title="用一句话改路线" description="直接说你想怎么改：删挪站点秒生效，复杂需求 AI 整本微调并先看前后对比。" onClose={onClose}>
+      <Sheet title="用一句话改路线" description="想删掉一站，或换一天去？直接告诉我。需要 AI 帮忙时，可以先看改前改后的区别。" onClose={onClose}>
         <form onSubmit={submit} className="flex flex-col gap-3">
           <div>
             <span className="text-meta font-semibold text-ink-2">点一下试试常见改法</span>
@@ -121,47 +121,46 @@ export default function AdjustChatSheet({ routebook, activeDay = undefined, onCl
             className={`${inputClass} min-h-24`}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="比如：我住龙翔桥附近帮我排顺路 / 删掉某站 / 把法喜寺移到第二天 / 下午加家安静茶馆"
+            placeholder="比如：把法喜寺挪到第二天，或下午加一家安静茶馆"
           />
 
           {liveIntent && liveIntent.kind !== 'unknown' && (
             <p role="status" data-testid="adjust-live-intent" className="rounded-tile bg-sky-soft/70 px-3 py-2 text-xs font-semibold text-sky-ink">
               {liveIntent.level === 'L2'
-                ? `${liveIntent.label} · 生成前后对比预览会消耗 1 次微调额度，确认后才写入路书`
+                ? `${liveIntent.label} · 确认后才改路书`
                 : liveIntent.level === 'L4'
-                  ? `${liveIntent.label} · 回到创建页从头生成`
-                  : `${liveIntent.label} · 免费秒改，不满意可随时撤销`}
+                  ? liveIntent.label
+                  : `${liveIntent.label} · 不消耗生成次数`}
             </p>
           )}
 
           <div className="flex flex-wrap gap-2 text-meta text-muted">
             <span className="inline-flex items-center gap-1 rounded-full bg-canvas px-2.5 py-1">
-              <MessageSquareText className="size-3.5" aria-hidden="true" /> 删站、跨天挪站、规则重排：不耗次数
+              <MessageSquareText className="size-3.5" aria-hidden="true" /> 删站、挪到另一天、按偏好重排，不消耗生成次数。
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-canvas px-2.5 py-1">
-              <Sparkles className="size-3.5" aria-hidden="true" /> 自然语言单天或整本微调：耗 1 次微调额度
+              <Sparkles className="size-3.5" aria-hidden="true" /> 用 AI 改一天或整条路线，预览会用掉 1 次微调机会，确认后才改路书。
             </span>
           </div>
           <Button type="submit" variant="primary" disabled={!text.trim()}>
             {liveIntent?.level === 'L2'
-              ? '生成修改对比预览'
+              ? '预览改动'
               : liveIntent?.level === 'L4'
-                ? '去重新生成'
+                ? '重新排路线'
                 : liveIntent && liveIntent.kind !== 'unknown'
-                  ? '立即应用（可撤销）'
+                  ? '应用改动'
                   : '看看会怎么改'}
           </Button>
+          <p className="text-meta text-muted">想从头排？点「更多」里的「重新排路线」。重新生成会用掉 1 次生成机会。</p>
         </form>
       </Sheet>
       <ConfirmDialog
         open={Boolean(pending)}
-        title={pending?.intent?.level === 'L4' ? '重新生成整条路书？' : '这样改可以吗？'}
+        title={pending?.intent?.level === 'L4' ? '重新排路线？' : '这样改可以吗？'}
         description={
           pending?.intent?.kind === 'unknown'
             ? pending.intent.label
-            : `${pending?.intent?.label || ''}。${
-                pending?.intent?.level === 'L4' ? '会回到创建页从头生成，消耗 1 次生成次数。' : '马上生效，不满意可以点「撤销」。'
-              }`
+            : `${pending?.intent?.label || ''}。${pending?.intent?.level === 'L4' ? '重新生成会用掉 1 次生成机会。' : '马上生效，不满意可以点「撤销」。'}`
         }
         confirmLabel={pending?.confirmLabel || '确定'}
         cancelLabel="取消"

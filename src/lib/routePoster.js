@@ -100,7 +100,7 @@ export function buildPosterModel(routebook, { qrUrl = '', maxStops = 14 } = {}) 
     highlights.push(truncateLine(`${item.stopName}：${item.label}${item.detail ? `（${item.detail}）` : ''}`, 36));
   }
   if (!highlights.length) {
-    highlights.push('各站基础资料已核对，出发当天留意天气与现场公告');
+    highlights.push('出发前，别忘了看看天气和景点公告。');
   }
 
   const safeQrUrl = /^https?:\/\//i.test(String(qrUrl ?? '').trim()) ? String(qrUrl).trim() : '';
@@ -355,7 +355,7 @@ export async function renderRoutePosterPng(routebook, options = {}) {
 
   ctx.font = `600 12px ${FONT}`;
   ctx.fillStyle = '#686b73';
-  ctx.fillText('不编造票价与营业时间 · 已查与待查分明', PAD, footerTop + 42);
+  ctx.fillText('票价和开放时间，请以当日官方信息为准。', PAD, footerTop + 42);
   ctx.fillText(model.qrMatrix ? '长按或用相机扫码，查看交互地图与每站导航' : '私密行程长图 · 未附公开或朋友链接', PAD, footerTop + 62);
 
   if (model.qrMatrix) {

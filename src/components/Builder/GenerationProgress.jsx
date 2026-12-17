@@ -118,11 +118,11 @@ export function GenerationProgress({
 
       {running && (selectedPlaceNames.length > 0 || travelDate) && (
         <div className="mt-4 rounded-card border border-line bg-canvas/70 px-3.5 py-2.5 text-xs text-ink-2" data-testid="generation-concierge-preview">
-          <p className="font-bold text-ink">正在替你同步核对：</p>
+          <p className="font-bold text-ink">正在安排你的行程</p>
           <p className="mt-1 leading-relaxed text-muted">
-            {selectedPlaceNames.length > 0 && `重点排入「${selectedPlaceNames.join('、')}」 · `}
-            {travelDate ? `按 ${travelDate} 核对闭馆提醒与预约要求 · ` : '提取开放时间与预约提醒 · '}
-            测算相邻片区顺路车程
+            {selectedPlaceNames.length > 0 && `优先安排你选的「${selectedPlaceNames.join('、')}」。`}
+            {travelDate ? `计划 ${travelDate} 出发，顺便帮你看闭馆日和预约要求，` : '顺便帮你看各处的开放时间和预约要求，'}
+            并估算每站之间要花的时间。
           </p>
         </div>
       )}
@@ -197,7 +197,7 @@ export function GenerationProgress({
 
       {outcome === 'cancelled' && (
         <div className="mt-5 rounded-card border border-line bg-canvas p-4">
-          <p className="text-sm font-semibold text-ink-2">已停止模型请求，这次不计入生成次数。攻略和偏好都还在，可以调整后重新生成。</p>
+          <p className="text-sm font-semibold text-ink-2">这次生成已取消，不扣生成次数。攻略和偏好都还在，可以改好再生成。</p>
           <ResultActions onRetry={onRetry} onBackToPrefs={onBackToPrefs} retryLabel="重新生成" />
         </div>
       )}
@@ -234,7 +234,7 @@ export function GenerationProgress({
             {cancelling ? <Loader2 className="motion-safe:animate-spin" /> : <X />} {cancelling ? '正在取消…' : '取消生成'}
           </Button>
           <p id="generation-cancel-hint" className="text-center text-xs text-muted">
-            取消会马上停止，不算一次生成。也可以先离开，生成会在后台继续；30 分钟内在这台设备上回到「导入攻略」就能看到。
+            取消成功后不扣次数。也可以先离开，生成会在后台继续。30 分钟内用这台设备回到「导入攻略」，就能查看进度。
           </p>
           {cancelError && (
             <p role="alert" className="text-center text-sm font-semibold text-primary-strong">
@@ -290,11 +290,20 @@ function stageDetail(stage) {
   if (stage.status === 'running' && stage.key === 'model') return 'AI 正在排路线，这一步最久';
   if (stage.status === 'running' && stage.progress?.total) return `${stage.progress.done}/${stage.progress.total} 个站点`;
   if (stage.status === 'cancelled') return '已停止';
-  if (stage.status === 'completed' && stage.key === 'model') {
-    const detail = String(stage.detail || '');
-    return detail.match(/返回\s*\d+\s*个站点/)?.[0] || '';
+  if (stage.status !== 'completed') return '';
+  const detail = String(stage.detail || '');
+  if (stage.key === 'model') return detail.match(/返回\s*\d+\s*个站点/)?.[0] || '';
+  if (stage.key === 'route') {
+    const count = detail.match(/^(\d+\/\d+)\s*段/)?.[1];
+    return count ? `${count} 段路线已核对` : '';
   }
-  return stage.status === 'completed' ? stage.detail : '';
+  if (stage.key === 'geocode' && detail.includes('坐标为近似值')) return '位置仅供参考，出发前请再核对。';
+  // Only display known summaries. Other server details can contain internal diagnostics.
+  return /^(?:\d+ 字攻略(?: · \d+ 个导入来源)?|匹配到 \d+ 个已核对地点|先按你的攻略找位置，到了路书里还能改|\d+\/\d+ 个站点已定位|已保存为你的草稿)$/.test(
+    detail
+  )
+    ? detail
+    : '';
 }
 
 function stageDurationMs(stage, job, elapsedMs) {

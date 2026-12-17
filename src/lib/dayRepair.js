@@ -43,7 +43,7 @@ export function repairEmptyDays(stops, days) {
 
 /**
  * 编辑后（删除/合并一天、AI 局部调整、去掉 AI 加的站）去掉空的天，
- * 并把「Day N」标签重新连续编号（删掉第 2 天后，第 3 天顺延为第 2 天）。
+ * 并把「Day N」标签重新连续编号（删掉第 2 天后，第 3 天改为第 2 天）。
  * 自定义天名（不是 Day N 格式）原样保留，只去掉空的。
  * @returns {{ stops: any[], days: string[], removedDays: string[], validation: null | { id: string, label: string, state: string, detail: string } }}
  */
@@ -67,8 +67,10 @@ export function compactDays(stops, days = []) {
       ? {
           id: 'day-count-compacted',
           label: '行程天数',
-          state: '已缩短',
-          detail: `现在共 ${nextDays.length} 天：没有站点的那天已去掉${relabeled ? '，后面的天数依次顺延' : ''}。没有为补满天数添加新站。`
+          state: removedDays.length ? '已缩短' : '已重新编号',
+          detail: removedDays.length
+            ? `已去掉没有安排的那天，剩下的行程按顺序重新编号，共 ${nextDays.length} 天。`
+            : `剩下的行程已按顺序重新编号，共 ${nextDays.length} 天。`
         }
       : null
   };

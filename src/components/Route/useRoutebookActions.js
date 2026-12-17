@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { compactDays } from '../../lib/dayRepair.js';
 import { curatedRoutes } from '../../lib/content.js';
-import { coordinateForName, cityCenters, isValidCoordinate } from '../../lib/coordinates';
+import { cityCenters, isValidCoordinate } from '../../lib/coordinates';
 import { formatStayText } from '../../lib/routeMeta.js';
 import { clickStorageKey, getStoredRoutebookById, saveFavorite, saveRoutebook, safeWriteJsonStorage } from '../../lib/storage';
 import {
@@ -17,6 +17,8 @@ import {
   sendRoutebookReminderEmail
 } from '../../lib/api';
 import { recheckSummaryText } from '../../lib/recheck';
+import { isNetworkFailure, NETWORK_ERROR_TEXT } from '../../lib/networkCopy.js';
+import { isTongchengProduct } from '../../lib/products';
 import { profileRoutebookFields } from '../../lib/profile';
 import { canonicalTelemetryRouteId, recordProductClick as recordProductClickTelemetry } from '../../lib/productTelemetry';
 import { trackEvent } from '../../lib/betaTelemetry.js';
@@ -50,7 +52,14 @@ import {
 } from '../../lib/routebookAdjust.js';
 import { searchPois, proposeRoutebookPatch, applyRoutebookPatch } from '../../lib/api';
 
-const LOCAL_ADJUST_NOTE = '本次未调用生成模型（0 Token）';
+const LOCAL_ADJUST_NOTE = '这次在本机调整，没用 AI，也不消耗生成次数。';
+
+function saveFailureText(error, localSaved) {
+  if (isNetworkFailure(error)) {
+    return `${localSaved ? '路书已保存在这台设备上。' : '路书没保存成功，先别关掉这个页面。'}${NETWORK_ERROR_TEXT}`;
+  }
+  return localSaved ? '路书已保存在这台设备上，暂时没能同步。请稍后再保存一次。' : '路书没保存成功。先别关掉这个页面，请再试一次。';
+}
 
 function editSnapshot(book) {
   return { ...snapshotStops(book), transportPreference: book.transportPreference };
@@ -111,7 +120,7 @@ export function useRoutebookActions({
   latestRoutebookRef.current = routebook;
   const stops = routebook.stops ?? [];
 
-  // base 默认取渲染闭包里的 routebook；异步回调（如改名坐标重校验）应显式传
+  // base 默认取渲染闭包里的 routebook；异步回调（如改名坐标重新核对）应显式传
   // latestRoutebookRef.current，避免用过期闭包覆盖用户后续编辑。
   function pushUndo(base = latestRoutebookRef.current) {
     clearAdjustFeedback();
@@ -127,7 +136,7 @@ export function useRoutebookActions({
 
   function updateRoutebook(nextStops, extra = {}, base = routebook, { recordUndo = true } = {}) {
     if (!canEdit) {
-      setShareState('公开路线为只读，请先生成定制版再编辑');
+      setShareState('公开路线不能直接编辑，请先点「改成我的」。');
       return;
     }
     if (recordUndo) pushUndo(latestRoutebookRef.current);
@@ -171,7 +180,7 @@ export function useRoutebookActions({
     setSyncLabel('有改动未保存到云端');
     setRoutebook(next);
     const localSaved = saveRoutebook(next);
-    if (!localSaved) setShareState('本地存储失败，请保持当前页面并尽快重试保存');
+    if (!localSaved) setShareState('路书没保存成功。先别关掉这个页面，请再试一次。');
     onSaved?.(next);
   }
 
@@ -199,7 +208,7 @@ export function useRoutebookActions({
       constraints: { ...(routebook.constraints ?? {}), date: clean },
       editReason: clean ? '设置出行日期' : '清空出行日期'
     });
-    setShareState(clean ? `已按 ${clean} 自动排查闭馆与预约提醒` : '已清空出行日期');
+    setShareState(clean ? '已按新日期更新闭馆和预约提醒。' : '已清空出行日期');
   }
 
   function swapWholeDays(dayA, dayB) {
@@ -212,8 +221,8 @@ export function useRoutebookActions({
     });
     const dayOrder = routebook.days?.length ? routebook.days : [...new Set(stops.map((s) => s.day || 'Day 1'))];
     const ordered = dayOrder.flatMap((day) => swapped.filter((s) => (s.day || 'Day 1') === day));
-    updateRoutebook(ordered, { editReason: `对调${dayA}与${dayB}` });
-    setShareState(`已把 ${dayA} 与 ${dayB} 整天对调，避开闭馆日且保持同区顺路`);
+    updateRoutebook(ordered, { editReason: `对调${dayText(dayA)}和${dayText(dayB)}` });
+    setShareState(`已对调${dayText(dayA)}和${dayText(dayB)}的行程。其他场馆的开放时间也请再看一眼。`);
   }
 
   function shiftDayTimesFrom(stopId, minStartMinutes) {
@@ -271,7 +280,7 @@ export function useRoutebookActions({
     const isNew = !existingStop;
     const coordinatesEdited = isNew || coordinatesChanged(existingStop, nextStop);
     // 站点换名但坐标未被手动改动时，旧坐标不再可信：先乐观降级并暂停导航，
-    // 随即异步调服务端 /pois/resolve 重校验；前端本地目录只作离线兜底提示，不再据此开导航。
+    // 随即异步调服务端 /pois/resolve 重新核对；前端本地目录只作离线兜底提示，不再据此开导航。
     const renamed = !coordinatesEdited && String(existingStop?.name ?? '').trim() !== String(nextStop?.name ?? '').trim();
     const prepared = {
       ...nextStop,
@@ -293,11 +302,7 @@ export function useRoutebookActions({
       ...(renamed ? { geoConfidence: 30 } : {})
     };
     if (renamed) {
-      setShareState(
-        coordinateForName(prepared.name, routebook.city)
-          ? `「${prepared.name}」位置待确认，导航先暂停；正在核对坐标`
-          : `「${prepared.name}」位置待确认，导航先暂停；正在匹配可信坐标`
-      );
+      setShareState(`正在确认「${prepared.name}」的位置，暂时不能导航。`);
     }
     const nextStops = isNew ? [...stops, prepared] : stops.map((stop) => (stableStopId(stop.id) === prepared.id ? prepared : stop));
     updateRoutebook(nextStops, { editReason: isNew ? '添加站点' : '替换站点' });
@@ -320,15 +325,15 @@ export function useRoutebookActions({
   async function recheckRoute({ auto = false, stopIds } = {}) {
     const start = latestRoutebookRef.current;
     if (!canEdit || (start?.publishStatus || 'draft') !== 'draft') {
-      if (!auto) setRecheckState({ busy: false, message: '已提交或已公开的路书由运营重新核对道路' });
+      if (!auto) setRecheckState({ busy: false, message: '已提交或已公开的路书暂时不能重新查路线。' });
       return 'skipped';
     }
-    setRecheckState({ busy: true, message: auto ? '正在为新站点重新定位并核对相关道路…' : '正在重新定位待确认站点并核对道路…' });
+    setRecheckState({ busy: true, message: auto ? '正在确认新站的位置，查找附近路线…' : '正在确认各站位置，查找路线…' });
     // The server re-checks its own copy, so local edits are synced first.
     if (localEditsDirtyRef.current || !Number.isInteger(currentRoutebookVersion(start))) {
       const saved = await saveCurrentRoutebook();
       if (saved?.status !== 'saved') {
-        setRecheckState({ busy: false, message: '路书还没同步到云端，暂时无法核对道路；同步后可再试' });
+        setRecheckState({ busy: false, message: '路书还没同步，请先保存路书，再查路线。' });
         return 'failed';
       }
     }
@@ -344,7 +349,7 @@ export function useRoutebookActions({
       });
       if (routebookSyncSequenceRef.current !== operationSequence) {
         adoptNewerServerVersionScalars(latestRoutebookRef.current, data.routebook);
-        setRecheckState({ busy: false, message: '道路已核对，但页面已有新的编辑；保存后可再次核对' });
+        setRecheckState({ busy: false, message: '你刚才又改了路线，请保存后再查一次。' });
         return 'failed';
       }
       const next = { ...data.routebook, ...profileRoutebookFields(profile), editToken: data.routebook.editToken || current.editToken };
@@ -353,19 +358,24 @@ export function useRoutebookActions({
       setRoutebook(next);
       saveRoutebook(next);
       onSaved?.(next);
-      setRecheckState({ busy: false, message: recheckSummaryText(data.recheck) });
+      const { routing, routingConfigured } = data.recheck ?? {};
+      const message =
+        routing?.expectedLegs > 0 && (routingConfigured === false || routing.verifiedLegs === 0)
+          ? '暂时查不到实际路线，地图上的直线仅作示意。出发前请看地图导航。'
+          : recheckSummaryText(data.recheck);
+      setRecheckState({ busy: false, message });
       return 'done';
     } catch (error) {
       if (error?.status === 409 && error?.code !== 'ROUTEBOOK_RECHECK_DRAFT_ONLY') {
-        setRecheckState({ busy: false, message: await refreshAfterVersionConflict(error, '路线没查成', current, operationSequence) });
+        setRecheckState({ busy: false, message: await refreshAfterVersionConflict('路线没查成', current, operationSequence) });
       } else {
-        setRecheckState({ busy: false, message: recheckSummaryText(null, error) });
+        setRecheckState({ busy: false, message: isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '路线没查完，行程还在。请稍后再试。' });
       }
       return 'failed';
     }
   }
 
-  // 改名站点走服务端可信 POI 目录（seed + 运营 approved）重校验：
+  // 改名站点走服务端可信 POI 目录（seed + 运营 approved）重新核对：
   // 命中则升级为服务端坐标并恢复导航；请求失败或未命中时静默保持降级。
   async function resolveRenamedStopCoordinate(stop) {
     const stopId = stopKey(stop?.id);
@@ -396,7 +406,7 @@ export function useRoutebookActions({
           : item
       );
       updateRoutebook(upgradedStops, { editReason: '坐标重新核对' }, current);
-      setShareState(`「${name}」已匹配平台可信坐标，已更新定位并恢复导航`);
+      setShareState(`已找到「${name}」的位置，可以导航了。`);
     } catch {
       // 解析失败静默保持降级：站点仍标记「坐标待确认」，用户可手动修正坐标。
     }
@@ -405,7 +415,7 @@ export function useRoutebookActions({
   // 一键重排：先本地即时重排（离线可用、不会被服务端旧数据覆盖），再后台保存为服务端变体。
   function applyModeReorder(mode) {
     if (!canEdit) {
-      setShareState('公开路线为只读，请先生成定制版再编辑');
+      setShareState('公开路线不能直接编辑，请先点「改成我的」。');
       return;
     }
     const nextStops = reorderByMode(mode);
@@ -434,7 +444,7 @@ export function useRoutebookActions({
     }
     updateRoutebook(nextStops, { constraints: nextConstraints, editReason: '更新时间窗' });
     trackEvent('time_window_set', 'adjust');
-    setShareState('已更新首末日车次时间窗，并同步核对站点时间');
+    setShareState('已更新抵达或返程时间，请再看一眼当天的安排。');
   }
 
   function shiftDayStart(deltaMinutes = 60, targetDay = undefined) {
@@ -557,20 +567,20 @@ export function useRoutebookActions({
 
   async function createVariantByMode(mode, presetStops = null) {
     const enqueuedSeq = routebookSyncSequenceRef.current;
-    setVariantState('正在保存变体…');
+    setVariantState('正在保存这版路线…');
     return enqueueCloudMutation(async () => {
       // 若排队期间用户又点了另一个重排模式，跳过中间过期变体请求，只提交最后一次。
       if (routebookSyncSequenceRef.current > enqueuedSeq) return;
       if (localEditsDirtyRef.current) {
         const saveResult = await saveCurrentRoutebookInternal();
         if (saveResult?.status !== 'saved') {
-          const reason =
-            saveResult?.status === 'conflict'
-              ? '云端版本冲突，待提交内容已按保存提示保留'
-              : saveResult?.status === 'stale'
-                ? '保存响应已过期（页面已有后续操作）'
-                : '改动还没同步到云端';
-          setVariantState(`${mode}版已在本机重排生效；${reason}，同步成功后可再试云端变体`);
+          setVariantState(
+            saveResult?.status === 'stale'
+              ? '你刚才又改了路线，请再保存一次。'
+              : saveResult?.status === 'conflict'
+                ? '路书有了新改动，请稍后重试。'
+                : `${mode}版已经排好了，暂时还没同步。请先保存路书。`
+          );
           return;
         }
       }
@@ -604,7 +614,7 @@ export function useRoutebookActions({
         summary: variantSummary(mode),
         stops: nextStops,
         metrics: buildEditedMetrics(nextStops, base.metrics, preservedLegs),
-        validations: buildEditedValidations(nextStops, base.validations, `${mode}变体`, preservedLegs),
+        validations: buildEditedValidations(nextStops, base.validations, `${mode}版`, preservedLegs),
         createdAt: new Date().toISOString()
       };
       const localNext = {
@@ -624,7 +634,7 @@ export function useRoutebookActions({
         });
         if (routebookSyncSequenceRef.current !== operationSequence) {
           adoptNewerServerVersionScalars(latestRoutebookRef.current, data.routebook);
-          setVariantState(`${data.variant.label}已存到云端；你后来的改动没有被覆盖。`);
+          setVariantState('你刚才又改了路线，请再保存一次。');
           return;
         }
         const merged = mergeServerDerivedRoutebookFields(latestRoutebookRef.current, data.routebook);
@@ -659,7 +669,7 @@ export function useRoutebookActions({
               // 重试仍冲突才走冲突副本保护
             }
           }
-          setVariantState(await refreshAfterVersionConflict(error, `${variant.label}未保存`, localNext, operationSequence));
+          setVariantState(await refreshAfterVersionConflict(`${variant.label}未保存`, localNext, operationSequence));
           return;
         }
         if (routebookSyncSequenceRef.current !== operationSequence) return;
@@ -668,9 +678,7 @@ export function useRoutebookActions({
         setRoutebook(localNext);
         const localSaved = saveRoutebook(localNext);
         if (localSaved) onSaved?.(localNext);
-        setVariantState(
-          localSaved ? `${variant.label}只存在这台设备上，云端同步失败：${error.message}` : `${variant.label}没存上（这台设备和云端都失败）：${error.message}`
-        );
+        setVariantState(saveFailureText(error, localSaved));
       }
     });
   }
@@ -736,7 +744,7 @@ export function useRoutebookActions({
       if (routebookSyncSequenceRef.current !== operationSequence) {
         // seq 不匹配丢弃整份响应，但把单调版本标量合入最新引用，避免后续保存必 409。
         adoptNewerServerVersionScalars(latestRoutebookRef.current, data.routebook);
-        setShareState('已存到云端；你后来的改动没有被覆盖。');
+        setShareState('你刚才又改了路线，请再保存一次。');
         return { status: 'stale', routebook: next };
       }
       latestRoutebookRef.current = next;
@@ -757,13 +765,13 @@ export function useRoutebookActions({
       return { status: 'saved', routebook: next };
     } catch (error) {
       if (error?.status === 409) {
-        setShareState(await refreshAfterVersionConflict(error, '本次保存未提交', current, operationSequence));
+        setShareState(await refreshAfterVersionConflict('本次保存未提交', current, operationSequence));
         return { status: 'conflict', routebook: current };
       }
       if (routebookSyncSequenceRef.current !== operationSequence) return { status: 'stale', routebook: current };
       const localSaved = saveRoutebook(current);
       if (localSaved) onSaved?.(current);
-      setShareState(localSaved ? `已存在这台设备上，云端没存上：${error.message}` : `没存上（这台设备和云端都失败）：${error.message}`);
+      setShareState(saveFailureText(error, localSaved));
       return { status: 'error', routebook: current };
     } finally {
       setSaving(false);
@@ -797,12 +805,10 @@ export function useRoutebookActions({
       setShareState('浏览器未允许自动复制，请在分享预览中选择路线摘要手动复制');
       return;
     }
+    setShareState('已复制行程文字');
     const routeId = routebook.publicId || routebook.id;
     const isPubliclyListed = Boolean(routeId) && (['published', 'featured'].includes(routebook.publishStatus) || curatedRoutes.some((r) => r.id === routeId));
-    if (!isPubliclyListed) {
-      setShareState('已复制路线文本');
-      return;
-    }
+    if (!isPubliclyListed) return;
     try {
       const data = await copyRoutebookRemote(routeId, {
         profileId: profile.id,
@@ -829,9 +835,8 @@ export function useRoutebookActions({
         saveRoutebook(next);
         onSaved?.(next);
       }
-      setShareState(`已复制路线文本，并记录第 ${next.copyCount ?? 1} 次复制`);
     } catch {
-      setShareState('已复制路线文本');
+      // 复制已经成功，计数同步失败不影响用户。
     }
   }
 
@@ -852,29 +857,17 @@ export function useRoutebookActions({
       ...(isSeedCard ? { linkType: 'seed-search' } : {}),
       clickedAt: new Date().toISOString()
     };
-    if (isSeedCard) {
-      // 种子/兜底卡也上报点击归因（linkType 标记 seed-search），失败静默；打开链接行为不变。
-      setShareState('已打开外部搜索');
-      recordProductClickTelemetry(payload)
-        .then((data) => {
-          if (data?.click) mergeServerClickIntoLocal(payload, data.click, profile.id);
-        })
-        .catch(() => {});
-      window.open(item.url, '_blank', 'noopener,noreferrer');
-      return;
+    if (!isSeedCard) {
+      const existing = safeReadClicks();
+      safeWriteJsonStorage(clickStorageKey(profile.id), [payload, ...existing].slice(0, 100));
     }
-    const existing = safeReadClicks();
-    const localStored = safeWriteJsonStorage(clickStorageKey(profile.id), [payload, ...existing].slice(0, 100));
-    setShareState(localStored ? `已打开${item.type}链接` : `已打开${item.type}链接，正在记录这次点击`);
+    if (isTongchengProduct(item)) setShareState('正在打开同程…');
     recordProductClickTelemetry(payload)
       .then((data) => {
         // 把服务端 click 行（含 id/createdAt）回写本地，保证“我的页”本地/服务端去重键一致。
         if (data?.click) mergeServerClickIntoLocal(payload, data.click, profile.id);
-        if (!localStored) setShareState(`已打开${item.type}链接`);
       })
-      .catch(() => {
-        if (!localStored) setShareState('链接已打开，但这次点击没记下来');
-      });
+      .catch(() => {});
     window.open(item.url, '_blank', 'noopener,noreferrer');
   }
 
@@ -906,8 +899,8 @@ export function useRoutebookActions({
       });
       setShareState(hasCompanions ? `已刷新同行反馈，当前 ${remote.companions.length} 人参与` : '已刷新同行账单');
       return true;
-    } catch {
-      setShareState('暂时没能刷新同行反馈，已保留当前内容，稍后再试');
+    } catch (error) {
+      setShareState(isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时没能刷新同行反馈。原来的内容还在，请稍后再试。');
       return false;
     }
   }
@@ -925,9 +918,9 @@ export function useRoutebookActions({
     try {
       const data = await createFavorite(payload);
       saveFavorite(data.favorite || localFavorite, profile.id);
-      setShareState('已收藏到我的资产');
+      setShareState('已收藏');
     } catch (error) {
-      setShareState(`已收藏在这台设备上，云端同步失败：${error.message}`);
+      setShareState(isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '收藏暂时没能同步，请稍后再试。');
     }
   }
 
@@ -954,7 +947,7 @@ export function useRoutebookActions({
       const res = await sendRoutebookReminderEmail(routeId);
       setShareState(`已将出发准备备忘发送至 ${res?.sentTo || '绑定邮箱'}`);
     } catch (error) {
-      setShareState(error?.message || '邮件发送失败，可使用日历提醒');
+      setShareState(isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '邮件没发成功，请稍后再试，或改用日历提醒。');
     }
   }
 
@@ -975,25 +968,23 @@ export function useRoutebookActions({
     onSaved?.(next);
   }
 
-  async function refreshAfterVersionConflict(error, actionLabel, pendingSnapshot, operationSequence) {
+  async function refreshAfterVersionConflict(actionLabel, pendingSnapshot, operationSequence) {
     const conflictCopy = preserveRoutebookConflictDraft(pendingSnapshot, actionLabel);
     if (conflictCopy.saved) onSaved?.(conflictCopy.draft);
-    const recoveryText = conflictCopy.saved
-      ? `待提交内容已保留为“${conflictCopy.draft.title}”，可在“我的”中继续编辑。`
-      : '冲突副本未能写入本地存储，请暂时不要关闭当前页面。';
+    const recoveryText = conflictCopy.saved ? `已另存为「${conflictCopy.draft.title}」，可以在「我的」里继续编辑。` : '没能保存副本，请先别关掉这个页面。';
+    const conflictMessage = `路书有了新改动，请稍后重试。${recoveryText}`;
     if (routebookSyncSequenceRef.current !== operationSequence) {
-      return `${actionLabel}：当前页面已有后续操作，未启动旧版本刷新。${recoveryText}`;
+      return conflictMessage;
     }
     const routeId = pendingSnapshot?.publicId || pendingSnapshot?.id;
-    const fallbackVersion = Number.isInteger(error?.currentVersion) ? error.currentVersion : null;
-    if (!routeId) return `${actionLabel}：版本已变化，请重新打开路书后再试。${recoveryText}`;
+    if (!routeId) return conflictMessage;
     const refreshSequence = ++routebookSyncSequenceRef.current;
     const routebookBeforeRefresh = latestRoutebookRef.current;
     try {
       const data = await getRoutebookRemote(routeId);
       if (!data?.routebook) throw new Error('云端没有返回路书');
       if (routebookSyncSequenceRef.current !== refreshSequence || latestRoutebookRef.current !== routebookBeforeRefresh) {
-        return `${actionLabel}：刷新时你又改了内容，已保留你的改动。${recoveryText}`;
+        return conflictMessage;
       }
       // 应用服务端版本时保留本地所有权与凭证，避免匿名化响应洗掉本机归属。
       const refreshed = {
@@ -1006,10 +997,9 @@ export function useRoutebookActions({
       setRoutebook(refreshed);
       const localSaved = saveRoutebook(refreshed);
       onSaved?.(refreshed);
-      const latestVersion = currentRoutebookVersion(refreshed) ?? fallbackVersion;
-      return `${actionLabel}：云端${latestVersion != null ? `已更新到 v${latestVersion}` : '版本已更新'}，${localSaved ? '已刷新为最新内容' : '最新内容已读取但本地存储失败'}。${recoveryText}`;
+      return `路书有了新改动，已打开最新内容。${localSaved ? '' : '最新内容没能保存在这台设备上。'}${recoveryText}`;
     } catch (refreshError) {
-      return `${actionLabel}：云端${fallbackVersion != null ? `已更新到 v${fallbackVersion}` : '版本已更新'}，自动刷新失败（${refreshError.message}）。${recoveryText}`;
+      return isNetworkFailure(refreshError) ? `${recoveryText}${NETWORK_ERROR_TEXT}` : conflictMessage;
     }
   }
 
@@ -1103,11 +1093,7 @@ export function useRoutebookActions({
     }
     updateRoutebook(result.stops, { editReason: `替换为${poi.name}` });
     setSelectedId(result.stop.id);
-    setShareState(
-      result.stop.navigationDisabled
-        ? `已换成「${poi.name}」。地图上没找到它的准确位置，价格和营业时间也待确认，出发前请自己查一下`
-        : `已换成「${poi.name}」，价格、营业时间待确认（保存后会自动去查），正在核对道路…`
-    );
+    setShareState(`已换成「${poi.name}」。价格和营业时间待确认。`);
     await recheckRoute({ auto: true, stopIds: [result.stop.id] });
   }
 
@@ -1144,7 +1130,7 @@ export function useRoutebookActions({
       if (data?.reason === 'search-failed') pois.searchFailed = true;
       return pois;
     } catch (error) {
-      setShareState(`地点搜索失败：${error.message}`);
+      setShareState(isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '暂时搜不到地点。路线没有改动，请稍后再试。');
       return Object.assign([], { searchFailed: true });
     }
   }
@@ -1165,7 +1151,7 @@ export function useRoutebookActions({
       startedAt: Date.now(),
       scopeType: effectiveType,
       beforeStops: beforeSnapshot,
-      message: effectiveType === 'all' ? '正在按你的要求调整整本路线…' : '正在局部重排这一天…',
+      message: effectiveType === 'all' ? '正在按你的要求调整行程…' : '正在重排这一天…',
       proposal: null
     });
     try {
@@ -1205,8 +1191,9 @@ export function useRoutebookActions({
         setShareState('已取消本次 AI 调整');
         return null;
       }
-      setPatchState({ busy: false, message: error.message || 'AI 调整失败', proposal: null });
-      setShareState(error.message || 'AI 调整失败');
+      const message = isNetworkFailure(error) ? NETWORK_ERROR_TEXT : '没能生成改动预览。路书没有改动，请稍后再试。';
+      setPatchState({ busy: false, message, proposal: null });
+      setShareState(message);
       return null;
     } finally {
       if (patchAbortRef.current === ctrl) patchAbortRef.current = null;
@@ -1254,18 +1241,19 @@ export function useRoutebookActions({
                 ? '没有这条路书的编辑权限'
                 : status === 409
                   ? '路书在别处改过了，请刷新后再试'
-                  : error.message;
+                  : '暂时没法应用这个安排，请稍后再试';
         setPatchState((s) => ({ ...s, busy: false, message: `没有应用：${why}。路书没有改动。`, failed: true }));
         setShareState(`局部调整没有应用：${why}`);
         return;
       }
-      updateRoutebook(proposal.stops, { days: proposal.days, routeLegs: proposal.routeLegs, editReason: '局部调整(本机)' }, latestRoutebookRef.current, {
+      updateRoutebook(proposal.stops, { days: proposal.days, routeLegs: proposal.routeLegs, editReason: '局部调整（本机）' }, latestRoutebookRef.current, {
         recordUndo: false
       });
       localEditsDirtyRef.current = true;
       setSyncLabel('只存在本机 · 未保存到云端');
-      setPatchState({ busy: false, message: `云端没保存成功，改动只在这台设备上（${error.message}）。联网后点「保存」同步。`, proposal: null, failed: true });
-      setShareState('改动只在本机，未同步到云端，联网后请点保存');
+      const message = isNetworkFailure(error) ? `改动还在当前页面，请先别关掉。${NETWORK_ERROR_TEXT}` : '改动还在当前页面，暂时没能同步。请稍后再保存一次。';
+      setPatchState({ busy: false, message, proposal: null, failed: true });
+      setShareState(message);
     }
   }
 

@@ -312,6 +312,6 @@ export function amapNameSearchUrl(stop, city = '') {
 
 export function coordinateReviewLabel(stop) {
   if (isNavigableCoordinate(stop)) return '可导航';
-  if (isValidCoordinate(Number(stop?.lat), Number(stop?.lng))) return '定位待复核';
-  return '缺少坐标';
+  if (isValidCoordinate(Number(stop?.lat), Number(stop?.lng))) return '位置待确认';
+  return '还没找到准确位置，暂时不能直接导航。';
 }

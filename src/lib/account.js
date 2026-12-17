@@ -10,7 +10,7 @@ export const LOGIN_INTENT_KEY = 'trusted-routebook:login-intent:v1';
 export const PENDING_LOGOUT_KEY = 'lushu:pending-logout:v1';
 export const MAX_PENDING_LOGOUT_RETRIES = 3;
 export const ACCOUNT_DETACHED_EVENT = 'lushu:account-detached';
-export const OFFLINE_LOGOUT_TEXT = '网络不通，本机资料已清掉；联网后请再退出一次，才算彻底退出';
+export const OFFLINE_LOGOUT_TEXT = '这台设备已清理账号资料，但还没确认退出。联网后如果仍显示已登录，请再退出一次。';
 
 export function isLogoutSettledError(error) {
   return Number(error?.status) === 401;

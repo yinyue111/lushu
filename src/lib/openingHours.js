@@ -80,7 +80,7 @@ export function checkVisitWindow(hours, arrivalTime, stayText) {
     return {
       status: 'overrun',
       lastEntryKnown: lastEntry != null,
-      detail: `计划停留到 ${hhmm(Math.floor((arrival + stay) / 60), String((arrival + stay) % 60).padStart(2, '0'))}，超过 ${hours.closeTime} 闭馆`
+      detail: `这里 ${hours.closeTime} 关闭，按计划会待到 ${hhmm(Math.floor((arrival + stay) / 60), String((arrival + stay) % 60).padStart(2, '0'))}`
     };
   }
   return { status: 'ok', lastEntryKnown: lastEntry != null, detail: '' };

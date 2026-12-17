@@ -50,7 +50,7 @@ test('pricing: a blank price is rejected (never stored as 0); source and date ar
 
 test('细品 failure copy is honest about an automatic 轻快 attempt', async () => {
   const { generationFailureCopy } = await import('../../src/lib/generationJob.js');
-  assert.match(generationFailureCopy({ code: 'MODEL_ERROR', suggestFast: true }).detail, /可以用「轻快」马上重试/);
+  assert.match(generationFailureCopy({ code: 'MODEL_ERROR', suggestFast: true }).detail, /可以换「轻快」再试一次/);
   assert.match(generationFailureCopy({ code: 'MODEL_ERROR', suggestFast: true, fallbackTried: { mode: 'fast' } }).detail, /已经自动换「轻快」试过一次/);
 });
 
@@ -136,6 +136,6 @@ test('cost headline copy: 估算 $X / 估算 $X，另有 N 次没有单价; neve
   assert.equal(formatCostHeadline({ totalUsd: 0.5, lowerBound: true, unknownCostCount: 3 }), '估算 $0.50');
   assert.equal(formatCostUnknownNote({ lowerBound: true, unknownCostCount: 3 }), '另有 3 次没有单价');
   assert.equal(formatCostHeadline({ totalUsd: 0.001 }), '估算 < $0.01');
-  assert.equal(COST_ESTIMATE_BIAS_HINT, '按官方标价估算；命中缓存时偏高，超长上下文时偏低');
+  assert.equal(COST_ESTIMATE_BIAS_HINT, '按配置的单价估算。命中缓存时可能偏高，上下文超长时可能偏低。');
   assert.doesNotMatch(formatCostHeadline({ totalUsd: 1, lowerBound: true, unknownCostCount: 1 }), /至少/);
 });

@@ -1,5 +1,6 @@
 import { BadgeCheck, NotebookPen, Link2, PenLine, Sparkles, CircleHelp, CheckCircle2 } from 'lucide-react';
 import { STOP_ORIGINS, coordinateVerificationLevel, normalizeStopOrigin } from '../../lib/trustSignals';
+import { evaluatePoiTrustSample } from '../../lib/trust';
 import { Chip } from '../ui/chip';
 import { cn } from '../ui/cn';
 import { isUsableClaim } from './routebookModel';
@@ -28,7 +29,7 @@ export function StopProvenanceChips({ stop, size = 'sm', className }) {
         <Icon aria-hidden="true" /> {STOP_ORIGINS[origin].label}
       </Chip>
       {reviewed && (
-        <Chip size={size} tone="ok" className={className} title="名称和平台已核对的地点对得上">
+        <Chip size={size} tone="ok" className={className} title="地点名称已核对">
           <BadgeCheck aria-hidden="true" /> 地点已核对
         </Chip>
       )}
@@ -49,13 +50,13 @@ export function StopProvenanceDetail({ stop, enrichedClaims = [] }) {
   const reported = enrichedClaims.some((c) => c?.reported || c?.status === 'reported');
   const matched = String(stop?.provenance?.matchedText ?? '');
   const rows = [
-    ['来源', `${STOP_ORIGINS[origin].label}${matched && origin !== 'model' ? `（匹配到“${matched}”）` : ''}。${STOP_ORIGINS[origin].detail}`],
-    ['平台地点', stop?.provenance?.reviewedPoi ? '地点已对上。' : '暂未匹配到平台已核对的地点。'],
+    ['来源', `${STOP_ORIGINS[origin].label}${matched && origin !== 'model' ? `（原文「${matched}」）` : ''}。${STOP_ORIGINS[origin].detail}`],
+    ['地点名称', stop?.provenance?.reviewedPoi ? '已核对' : '待核对'],
     [
       '坐标',
       coordinate === 'verified' ? '位置来自平台核对或地图精确定位。' : coordinate === 'approximate' ? '位置是估的，还没用地图精确定位。' : '没有可用坐标。'
     ],
-    ['已核对事实', factCount ? `${factCount} 条有来源的近期核对记录。` : '票价与开放时间暂无带来源的近期核对记录，出发前请留意确认。']
+    ['票价和开放时间', factCount ? `有 ${factCount} 条信息已核对，可查看出处。` : '暂时没查到可靠信息，出发前请再确认。']
   ];
   return (
     <section aria-labelledby="stop-provenance-title" className="mt-4 rounded-tile bg-canvas p-4">
@@ -73,7 +74,7 @@ export function StopProvenanceDetail({ stop, enrichedClaims = [] }) {
           </div>
         ))}
       </dl>
-      {reported && <p className="mt-2 text-meta font-semibold text-warn-ink">有 1 条以上信息已反馈有误，待重新确认。</p>}
+      {reported && <p className="mt-2 text-meta font-semibold text-warn-ink">有人反馈这里的信息可能不准，核对前请谨慎参考。</p>}
     </section>
   );
 }
@@ -83,23 +84,28 @@ const DOT = { ok: 'bg-success', warn: 'bg-warn', info: 'bg-info', neutral: 'bg-l
 /**
  * One calm line that carries a stop's trust + provenance (polish pass): text holds the
  * meaning, a small dot is a secondary cue. Details stay in the 「这一站的依据」 sheet.
- * @param {{ stop: any, trust: { tone: string, verified?: boolean, label?: string }, verifiedCount?: number, approximate?: boolean, className?: string }} props
+ * @param {{ stop: any, trust: { tone: string, verified?: boolean, label?: string }, approximate?: boolean, className?: string }} props
  */
-export function StopTrustLine({ stop, trust, verifiedCount = 0, approximate = false, className }) {
+export function StopTrustLine({ stop, trust, approximate = false, className }) {
   const origin = normalizeStopOrigin(stop?.provenance?.origin);
   const placeOk = stop?.provenance?.reviewedPoi === true && !approximate;
   const coordOk = !placeOk && !approximate && coordinateVerificationLevel(stop) === 'verified';
+  const { sampleCount } = evaluatePoiTrustSample(stop?.poiTrust);
+  const arrivals = Number(stop?.poiTrust?.validArrivals);
+  const checkins = sampleCount ? `${sampleCount} 人到场打卡` : arrivals > 0 ? `到场打卡 ${arrivals} 次` : '';
   const rawItems = [
     trust.tone === 'verified'
-      ? { tone: 'ok', text: verifiedCount ? `${verifiedCount} 人到达核对` : trust.label }
+      ? { tone: 'ok', text: checkins || trust.label }
       : trust.tone === 'trial'
         ? { tone: 'warn', text: '未实地确认' }
-        : null, // 内测期大多是 0：没人打卡就不占一格，评分区已有统一说明。
+        : checkins
+          ? { tone: 'neutral', text: checkins }
+          : null,
     placeOk
-      ? { tone: 'ok', text: '地点已核对', title: '名称和平台已核对的地点对得上' }
+      ? { tone: 'ok', text: '地点已核对', title: '地点名称已核对' }
       : coordOk
-        ? { tone: 'ok', text: '定位已核对', title: '地图坐标已精确定位，具体出入口出发前再看一眼' }
-        : { tone: 'warn', text: '位置待确认', title: approximate ? '位置还没精确定位' : '还没和平台地点核对上' },
+        ? { tone: 'ok', text: '定位已核对', title: '出发前请再确认具体出入口。' }
+        : { tone: 'warn', text: '位置待确认', title: approximate ? '位置还没精确定位' : '位置待核对' },
     origin !== 'unknown'
       ? {
           tone: origin === 'model' ? 'warn' : origin === 'user-guide' || origin === 'imported-source' || origin === 'editorial' ? 'ok' : 'neutral',

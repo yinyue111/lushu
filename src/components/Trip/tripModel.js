@@ -1,6 +1,7 @@
 // Pure helpers for the in-trip page (progress, review, alternatives, navigation).
 // Extracted verbatim from the former monolithic TripView.jsx.
 import { distanceKm } from '../../lib/coordinates.js';
+import { parseStayMinutesSimple } from '../../lib/preTripAdvisor.js';
 import { hasNearbyCoordinate, trustedKnowledgeStop } from '../../lib/nearbyRecommendations.js';
 import { normalizeTripStops, tripRoutebookId } from '../../lib/tripSession.js';
 import { greedyModeOrder } from '../../lib/routeModes.js';
@@ -40,12 +41,12 @@ export function createClientCheckinId() {
 export { nextStopEta, isTripLiveToday } from '../../lib/stopTiming.js';
 
 export function buildReview(checkins, stops, current = null, next = null) {
-  if (!checkins.length) {
-    const dayPrefix = current?.day ? `${current.day}` : '第 1 天';
-    return next?.name ? `${dayPrefix} · 下一站 ${next.name}` : `${dayPrefix} · 按自己的节奏逛就行`;
-  }
-  const progress = summarizeProgress(checkins, stops);
-  return `已走 ${progress.processed}/${stops.length} 站${next?.name ? ` · 下一站 ${next.name}` : ' · 行程收尾中'}`;
+  const { visited, skipped } = summarizeProgress(checkins, stops);
+  const nextText = next?.name ? ` · 下一站 ${next.name}` : '';
+  if (visited) return `已打卡 ${visited}/${stops.length} 站${skipped ? ` · 跳过 ${skipped} 站` : ''}${nextText}`;
+  if (skipped) return `已跳过 ${skipped}/${stops.length} 站${nextText}`;
+  const dayPrefix = current?.day || '第 1 天';
+  return next?.name ? `${dayPrefix} · 下一站 ${next.name}` : `${dayPrefix} · 按自己的节奏逛就行`;
 }
 
 export function safeReadCheckins(storageKey) {
@@ -70,7 +71,7 @@ export function summarizeProgress(checkins, stops) {
   const syncedFeedbackRows = syncedRows.filter((item) => item.status === 'visited');
   const skipped = locallyProcessedRows.filter((item) => item.status === 'skipped' || item.worth === '跳过').length;
   const replaced = (checkins ?? []).filter((item) => isLocallyProcessedCheckin(item) && (item.status === 'replaced' || item.worth === '替换')).length;
-  const visited = locallyProcessedRows.filter((item) => item.status === 'visited').length;
+  const visited = locallyProcessedRows.filter((item) => item.status === 'visited' && item.worth !== '跳过').length;
   const validArrivals = syncedFeedbackRows.filter((item) => checkinEvidenceState(item).validArrival).length;
   const publicTrustSamples = syncedRows.filter((item) => checkinEvidenceState(item).countsTowardPublicTrust).length;
   const lowConfidenceArrivals = syncedFeedbackRows.filter((item) => ['weak', 'invalid'].includes(item.arrivalConfidence || item.arrival?.confidence)).length;
@@ -138,11 +139,11 @@ export function checkinForStatusDisplay(checkins) {
 /** @param {string} status @param {any} row @param {{ cloudSyncOff?: boolean }} [options] */
 export function syncStatusLabel(status, row, options = {}) {
   const cloudSyncOff = Boolean(options.cloudSyncOff);
-  if (status === 'syncing') return '正在上传';
   if (status === 'synced') return '已保存到云端';
-  if (status === 'failed') return row?.clientSyncRetryable === false ? '上传失败，请手动重试' : '上传失败，稍后自动重试';
   // Without 云端同步 nothing uploads, online or not; do not promise an automatic upload.
   if (cloudSyncOff) return '只存在这台设备上';
+  if (status === 'syncing') return '正在上传';
+  if (status === 'failed') return row?.clientSyncRetryable === false ? '上传失败，请手动重试' : '上传失败，稍后自动重试';
   return '联网后自动上传';
 }
 
@@ -179,7 +180,7 @@ export function buildAlternatives(current, routebook, activeStops, latestByStop,
     return { ...candidate, category, distance, sameArea, categoryMatch };
   };
 
-  // 平台 POI 库（运营审核过的修正知识）按与当前站点的距离排序，取前 3 个。
+  // 平台地点库按与当前站点的距离排序，取前 3 个。
   const platformCandidates = buildPlatformAlternatives(current, routebook, latestByStop, poiKnowledge)
     .map(decorate)
     .filter((candidate) => Number.isFinite(candidate.distance) && candidate.distance > 0 && candidate.distance <= 8)
@@ -190,8 +191,8 @@ export function buildAlternatives(current, routebook, activeStops, latestByStop,
     })
     .slice(0, 3);
 
-  // 平台库无数据/接口失败时回退路书内候选，来源文案标注为「路书内替代站点」。
-  const routeSourceLabel = (label) => (platformCandidates.length ? label : '路书内替代站点');
+  // 平台没有推荐时，只列出路书里的去处。
+  const routeSourceLabel = (label) => (platformCandidates.length ? label : '路书里的其他去处');
   const sources = [
     { label: routeSourceLabel('主路线'), stops: routebook?.stops ?? [] },
     ...(routebook?.variants ?? []).map((variant) => ({ label: routeSourceLabel(variant.label || `${variant.mode || '路线'}变体`), stops: variant.stops ?? [] }))
@@ -232,7 +233,7 @@ export function buildAlternatives(current, routebook, activeStops, latestByStop,
   }));
 }
 
-// 平台纠错内容本身不证明坐标可信，只有服务端明确核验的坐标可用于替换。
+// 平台纠错内容本身不证明坐标可信，只有服务端明确核对过的坐标可用于替换。
 export function buildPlatformAlternatives(current, routebook, latestByStop, poiKnowledge) {
   const seen = new Set();
   const candidates = [];
@@ -266,7 +267,7 @@ export function buildAlternativeStop(current, alternative) {
     tripOriginalTime: candidate.time,
     tripReplacementFor: current?.id,
     tripStatus: 'pending',
-    verify: candidate.verify || `来自${alternative.source}的真实替代站点`,
+    verify: candidate.verify || '请核对位置和营业时间。',
     risk: candidate.risk || alternative.reason
   };
 }
@@ -322,7 +323,7 @@ export function buildStopsForMode(mode, sourceStops, routebook, anchorStop, proc
       return true;
     });
     if (variantStops.length) {
-      return { stops: variantStops, source: `采用现有「${matchingVariant.label || `${mode}版`}」路线变体` };
+      return { stops: variantStops, source: `已切换到「${matchingVariant.label || `${mode}版`}」，还剩 ${variantStops.length} 站。` };
     }
   }
 
@@ -338,7 +339,8 @@ export function buildStopsForMode(mode, sourceStops, routebook, anchorStop, proc
   }
   return {
     stops: ordered,
-    source: mode === '雨天' ? '按室内属性与相邻距离重新计算' : '按站点坐标与区域做最近邻重排'
+    source:
+      mode === '雨天' ? `雨天：剩下 ${ordered.length} 站重新排好了，优先去室内。` : `少走路：剩下 ${ordered.length} 站重新排好了，尽量把离得近的地方放在一起。`
   };
 }
 
@@ -387,16 +389,18 @@ export function stopCategory(stop) {
 export function alternativeReason(candidate, currentCategory, activeStops) {
   const details = [];
   if (Number.isFinite(candidate.distance)) {
-    details.push(candidate.distance < 1 ? `距当前约 ${Math.round(candidate.distance * 1000)} m` : `距当前约 ${candidate.distance.toFixed(1)} km`);
+    const distance = candidate.distance < 1 ? `${Math.round(candidate.distance * 1000)} m` : `${candidate.distance.toFixed(1)} km`;
+    details.push(`离当前站直线约 ${distance}`);
   } else if (candidate.sameArea) {
     details.push(`同在${candidate.stop.area}`);
   } else {
-    details.push(`位于${candidate.stop.area || '当前目的地区域'}`);
+    details.push(candidate.stop.area ? `在${candidate.stop.area}` : '就在附近');
   }
-  if (candidate.categoryMatch) details.push(`与当前同属${currentCategory}`);
-  else details.push(`可切换为${candidate.category}`);
-  if (activeStops.some((stop) => stopKeyForStop(stop) === stopKeyForStop(candidate.stop))) details.push('将同步移除后续重复站点');
-  return details.join('，');
+  const activities = { 户外景点: '户外散步', 餐饮休息: '吃点东西、歇歇脚', 展馆文化: '看展或逛逛', 人文宗教: '参观', 室内商业: '逛街' };
+  const activity = activities[candidate.categoryMatch ? currentCategory : candidate.category];
+  if (activity) details.push(`${candidate.categoryMatch ? '同样' : ''}适合${activity}`);
+  const repeated = activeStops.some((stop) => stopKeyForStop(stop) === stopKeyForStop(candidate.stop));
+  return `${details.join('，')}。${repeated ? '换去这里后，后面就不再重复安排了。' : ''}`;
 }
 
 /**
@@ -424,8 +428,9 @@ export function suggestCompactPlan(stops = [], currentIndex = 0, latestByStop = 
     if (cat === '餐饮休息' || cat === '室内商业') elasticity += 25;
     if (hasReservation) elasticity -= 40;
     if (pos === openToday.length - 1 && openToday.length > 2) elasticity -= 15;
-    const stayMins = parseInt(String(stop?.stay ?? '').replace(/[^\d]/g, ''), 10) || 60;
-    return { stop, idx, elasticity, stayMins, hasReservation, cat };
+    const stay = String(stop?.stay ?? '').trim();
+    const stayMins = parseStayMinutesSimple(/^\d+$/.test(stay) ? `${stay} 分钟` : stay);
+    return { stop, idx, elasticity, stayMins, cat };
   });
 
   scored.sort((a, b) => b.elasticity - a.elasticity || a.idx - b.idx);
@@ -433,11 +438,7 @@ export function suggestCompactPlan(stops = [], currentIndex = 0, latestByStop = 
   if (!chosen) return null;
 
   const reason =
-    chosen.cat === '餐饮休息' || chosen.cat === '室内商业'
-      ? '属于弹性餐饮/街区缓冲点，略过不影响核心主线'
-      : chosen.hasReservation
-        ? '今日剩余站点均需留意时间，可先减掉此站留出缓冲'
-        : '无需提前预约，减掉后可把时间留给同天其他重点站';
+    chosen.cat === '餐饮休息' ? '这站可以晚点再去，把时间留给后面的行程。' : `跳过这站，预计能省下约 ${chosen.stayMins} 分钟。如果已经预约，请先确认预约安排。`;
 
   return {
     stop: chosen.stop,

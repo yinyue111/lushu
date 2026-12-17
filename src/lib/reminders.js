@@ -25,7 +25,9 @@ export function saveTripReminder(routebook) {
     createdAt: new Date().toISOString()
   };
   const existing = readTripReminders().filter((item) => item.routeId !== reminder.routeId);
-  writeTripReminders([reminder, ...existing].slice(0, 80));
+  if (!writeTripReminders([reminder, ...existing].slice(0, 80))) {
+    return { ok: false, reason: '这台设备没能保存提醒。请把日历文件导入手机日历。' };
+  }
   return { ok: true, reminder };
 }
 
@@ -82,14 +84,14 @@ export function mergeTripRemindersFromCloud(cloudRows = []) {
 export async function requestTripNotification(routebook) {
   const saved = saveTripReminder(routebook);
   if (!saved.ok) return saved;
-  const savedReason = '已保存站内提醒：出行当天打开本站会提示进入行中模式';
+  const savedReason = '已保存站内提醒。出行当天打开可信路书就能看到，不会主动推送。';
   if (!('Notification' in window)) return { ok: true, reason: savedReason };
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') {
-    return { ok: true, reason: `${savedReason}（浏览器通知未授权，不影响站内提示）` };
+    return { ok: true, reason: savedReason };
   }
   new Notification('可信路书提醒已保存', {
-    body: `${routebook.city || ''}${routebook.title || '路书'}：出行当天打开本站会提示进入行中模式，不会主动推送。`
+    body: `${routebook.city || ''}${routebook.title || '路书'}：出行当天打开可信路书就能看到站内提醒，不会主动推送。`
   });
   return { ok: true, reason: savedReason };
 }
@@ -136,11 +138,11 @@ export function buildTripIcsContent(routebook) {
           `DTSTART:${bookCompact}T090000`,
           `DTEND:${bookCompact}T093000`,
           `SUMMARY:${escapeIcsText(`行前预约提醒：${names}`)}`,
-          `DESCRIPTION:${escapeIcsText(`距离${routebook.city || ''}出行还有7天，请查验公众号或官方渠道预约放票：${names}`)}`,
+          `DESCRIPTION:${escapeIcsText(`距离${routebook.city || ''}出行还有 7 天，先看看「${names}」是否要预约。`)}`,
           'BEGIN:VALARM',
           'TRIGGER:-PT15M',
           'ACTION:DISPLAY',
-          `DESCRIPTION:${escapeIcsText(`记得预约门票：${names}`)}`,
+          `DESCRIPTION:${escapeIcsText(`查看「${names}」的预约要求`)}`,
           'END:VALARM',
           'END:VEVENT'
         ].join('\r\n')
@@ -235,8 +237,9 @@ function shiftYmd(ymd, deltaDays) {
 function writeTripReminders(rows) {
   try {
     localStorage.setItem(REMINDER_KEY, JSON.stringify(rows));
+    return true;
   } catch {
-    // Ignore storage failures; caller still has ICS fallback.
+    return false;
   }
 }
 
