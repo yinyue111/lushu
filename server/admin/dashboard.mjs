@@ -1,6 +1,7 @@
 // Phase-1 dashboard: exactly 3 numbers (PRD P1). Definitions are in docs/admin.md §5.
 import { AI_LOG_PATH, FUNNEL_LOG_PATH } from '../config/index.mjs';
 import { buildJourneyBehavior } from '../analytics/funnelEvents.mjs';
+import { buildProductAnalytics } from '../analytics/dashboard.mjs';
 import { currentSnapshot, getConfig } from '../config/runtime.mjs';
 import { readMatchingJsonLines } from '../storage/jsonl.mjs';
 import { enrichStore } from '../enrich/store.mjs';
@@ -97,9 +98,10 @@ export function generationCostToday(rows, now = Date.now()) {
 }
 
 export async function dashboard(now = Date.now()) {
-  const [rows, funnelRows] = await Promise.all([
+  const [rows, funnelRows, productAnalytics] = await Promise.all([
     readMatchingJsonLines(AI_LOG_PATH, (row) => Date.parse(row?.createdAt ?? '') >= now - 7 * DAY, 200000, 200000),
-    readMatchingJsonLines(FUNNEL_LOG_PATH, (row) => Date.parse(row?.createdAt ?? '') >= now - 7 * DAY, 100000, 100000).catch(() => [])
+    readMatchingJsonLines(FUNNEL_LOG_PATH, (row) => Date.parse(row?.createdAt ?? '') >= now - 7 * DAY, 100000, 100000).catch(() => []),
+    buildProductAnalytics(500).catch(() => null)
   ]);
   const gen = generationCostToday(rows, now);
   const enrichSpend = await enrichStore()
@@ -114,6 +116,7 @@ export async function dashboard(now = Date.now()) {
     successRate: successRate(rows, now),
     pendingRatio: await pendingRatio(now),
     journeyFunnel: buildJourneyBehavior(funnelRows, { sinceMs: now - 7 * DAY }),
+    productAnalytics,
     cost: {
       ...gen,
       enrichUsd: Number(enrichSpend.usd || 0),

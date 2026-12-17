@@ -339,11 +339,15 @@ export default function PoiDetail({ stop, routebook, onClose }) {
               >
                 <span className="min-w-0">
                   <strong className="block truncate text-sm font-bold">{item.title}</strong>
-                  <span className="text-xs text-muted">
-                    {item.type} · {item.price}
-                  </span>
+                  <span className="text-xs text-muted">{[item.type, item.provider, item.price].filter(Boolean).join(' · ')}</span>
                 </span>
-                <Pill tone="sky">{item.deepLinkStatus === 'verified' ? '直达链接' : '外部入口'}</Pill>
+                <Pill tone="sky">
+                  {item.deepLinkStatus === 'verified'
+                    ? '直达链接'
+                    : item.deepLinkStatus === 'ready' && /同程/.test(String(item.provider ?? ''))
+                      ? '同程预订'
+                      : '外部入口'}
+                </Pill>
               </button>
             ))}
           </div>

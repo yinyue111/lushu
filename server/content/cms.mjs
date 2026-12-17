@@ -62,6 +62,11 @@ function normalizeProductCard(input = {}, index = 0, options = {}) {
   // 跨区契约：白名单透传外链落地信息，前端据此显示「外部搜索入口」等标签。
   // linkType 仅收枚举值，非法值直接丢弃而不是落库脏数据。
   const targetPoi = truncateString(input?.targetPoi, 80);
+  const rawKeywords = Array.isArray(input?.keywords) ? input.keywords : typeof input?.keywords === 'string' ? input.keywords.split(/[、,，;；\s]+/) : [];
+  const keywords = rawKeywords
+    .map((item) => truncateString(item, 40))
+    .filter(Boolean)
+    .slice(0, 20);
   const linkType = ['deep-link', 'seed-search', 'search'].includes(input?.linkType) ? input.linkType : '';
   const deepLinkStatus = truncateString(input?.deepLinkStatus, 40);
   return {
@@ -77,6 +82,7 @@ function normalizeProductCard(input = {}, index = 0, options = {}) {
     sourceAuthorization: truncateString(input?.sourceAuthorization, 40) || 'affiliate-link',
     priority: clampNumber(input?.priority, 0, 1000, 100 - index),
     ...(targetPoi ? { targetPoi } : {}),
+    ...(keywords.length ? { keywords } : {}),
     ...(linkType ? { linkType } : {}),
     ...(deepLinkStatus ? { deepLinkStatus } : {}),
     ...(typeof input?.analyticsReady === 'boolean' ? { analyticsReady: input.analyticsReady } : {}),

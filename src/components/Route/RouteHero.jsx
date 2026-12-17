@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Bell,
+  BookOpen,
   Check,
   ClipboardCopy,
   Copy,
@@ -239,6 +240,11 @@ export function MoreMenu({ actions, onShare, onCustomize, onRegenerate = undefin
         {actions?.openPrintSheet && (
           <MenuItem onSelect={actions.openPrintSheet}>
             <Printer /> 打印 / 导出 PDF 行程单
+          </MenuItem>
+        )}
+        {actions?.openReview && (
+          <MenuItem onSelect={actions.openReview}>
+            <BookOpen /> 游记回顾与 AA 账单
           </MenuItem>
         )}
         <MenuItem onSelect={actions.saveTripReminder}>

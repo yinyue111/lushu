@@ -75,6 +75,59 @@ export default function DashboardPage() {
           </Card>
         </div>
       )}
+      {d?.productAnalytics && (
+        <Card title="商品导流归因（曝光 → 去重点击 → 匹配 CTR）">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded bg-canvas p-2.5">
+              <dt className="text-xs text-muted">可归因曝光</dt>
+              <dd className="mt-0.5 text-lg font-semibold">{d.productAnalytics.totalExposures ?? 0}</dd>
+            </div>
+            <div className="rounded bg-canvas p-2.5">
+              <dt className="text-xs text-muted">去重归因点击</dt>
+              <dd className="mt-0.5 text-lg font-semibold">{d.productAnalytics.totalClicks ?? 0}</dd>
+            </div>
+            <div className="rounded bg-canvas p-2.5">
+              <dt className="text-xs text-muted">严格匹配 CTR</dt>
+              <dd className="mt-0.5 text-lg font-semibold">
+                {d.productAnalytics.overallCtr != null && Number.isFinite(Number(d.productAnalytics.overallCtr))
+                  ? `${Number(d.productAnalytics.overallCtr)}%`
+                  : '—'}
+              </dd>
+            </div>
+            <div className="rounded bg-canvas p-2.5">
+              <dt className="text-xs text-muted">原始点击 / 拦截重复</dt>
+              <dd className="mt-0.5 text-lg font-semibold">
+                {d.productAnalytics.rawClickCount ?? 0}{' '}
+                <span className="text-xs font-normal text-muted">（重复 {d.productAnalytics.duplicateClickCount ?? 0}）</span>
+              </dd>
+            </div>
+          </dl>
+          {Array.isArray(d.productAnalytics.ctrByProduct) && d.productAnalytics.ctrByProduct.length > 0 && (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm" aria-label="商品转化明细">
+                <thead>
+                  <tr className="border-b border-line text-xs text-muted">
+                    <th className="py-1.5 pr-3 font-semibold">商品</th>
+                    <th className="py-1.5 pr-3 font-semibold">曝光</th>
+                    <th className="py-1.5 pr-3 font-semibold">去重点击</th>
+                    <th className="py-1.5 font-semibold">CTR</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.productAnalytics.ctrByProduct.slice(0, 8).map((row, idx) => (
+                    <tr key={row.key || `${row.label}-${idx}`} className="border-b border-line/60 last:border-0">
+                      <td className="py-1.5 pr-3 font-medium text-ink">{row.label || row.key}</td>
+                      <td className="py-1.5 pr-3">{row.exposureCount ?? 0}</td>
+                      <td className="py-1.5 pr-3">{row.clickCount ?? 0}</td>
+                      <td className="py-1.5">{row.ctr != null && Number.isFinite(Number(row.ctr)) ? `${Number(row.ctr)}%` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
       {d?.journeyFunnel && (
         <Card title="近 7 天核心动作触达（行前 → 行中 → 行后）">
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">

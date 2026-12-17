@@ -44,7 +44,7 @@ const PoiDetail = lazy(() => import('./PoiDetail'));
 const StopEditor = lazy(() => import('./StopEditor'));
 
 /** @param {Record<string, any>} props */
-export default function RouteView({ routebook, setRoutebook, onSaved, onCustomize, onRegenerate = undefined, onStartTrip, onBack }) {
+export default function RouteView({ routebook, setRoutebook, onSaved, onCustomize, onRegenerate = undefined, onStartTrip, onOpenReview = undefined, onBack }) {
   const { emailDelivery } = useAccount();
   const profile = useMemo(() => getProfile(), []);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -273,7 +273,15 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
     setLiked(true);
     actions.favoriteRoute();
   }, [actions]);
-  const heroActions = useMemo(() => ({ ...actions, favoriteRoute: favorite, openPrintSheet: () => setShowPrintSheet(true) }), [actions, favorite]);
+  const heroActions = useMemo(
+    () => ({
+      ...actions,
+      favoriteRoute: favorite,
+      openPrintSheet: () => setShowPrintSheet(true),
+      openReview: !isCuratedTemplate && onOpenReview ? onOpenReview : undefined
+    }),
+    [actions, favorite, isCuratedTemplate, onOpenReview]
+  );
 
   const navigateToStop = useCallback(
     (stop) => {

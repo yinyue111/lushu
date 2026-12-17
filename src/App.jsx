@@ -725,6 +725,7 @@ export default function App() {
                   onCustomize={handleCustomize}
                   onRegenerate={handleRegenerate}
                   onStartTrip={handleStartTrip}
+                  onOpenReview={handleShowReview}
                   onBack={handleBack}
                 />
               )}

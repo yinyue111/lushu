@@ -18,6 +18,9 @@ import { confirmItemsForStop } from '../../src/lib/confirmChecklist.js';
 import { getStopTrustBadge } from '../../src/lib/trust.js';
 import { stopCategory } from '../../src/components/visual/theme.js';
 import { buildXiaohongshuNote } from '../../src/lib/reviewNote.js';
+import { productCards } from '../../src/lib/seedProducts.js';
+import { productsForRoutebook, productsForStop } from '../../src/lib/products.js';
+import { normalizeProductConfig } from '../../server/content/cms.mjs';
 
 test('extractPlaceCandidates filters Nanjing dishes, deduplicates 夫子庙, and recognizes 中山陵', () => {
   const known = Object.entries(knownPoiCoordinates)
@@ -227,4 +230,51 @@ test('buildXiaohongshuNote normalizes bare numeric queue and cost units across g
 
   const vibe = buildXiaohongshuNote(rb, stops, latestByStop, 'vibe');
   assert.ok(vibe.fullText.includes('排队约15 分钟 · 花费 85 元'), `expected normalized units in vibe note, got:\n${vibe.fullText}`);
+});
+
+test('all 4 trusted cities resolve Tongcheng Travel (ly.com) product cards at route bottom and POI detail drawer', () => {
+  const normalized = normalizeProductConfig({ products: productCards }).products;
+  assert.ok(normalized.length >= 12);
+  for (const item of normalized) {
+    assert.match(item.url, /^https:\/\/(?:www|m)\.ly\.com\//, `expected ly.com URL, got ${item.url}`);
+    assert.match(item.provider, /同程旅行/);
+  }
+
+  for (const route of curatedRoutes) {
+    const rb = curatedRouteToRoutebook(route);
+    const bottomCards = productsForRoutebook(normalized, rb, 4);
+    assert.ok(bottomCards.length >= 2, `expected >=2 Tongcheng cards for ${rb.city}, got ${bottomCards.length}`);
+  }
+
+  // Keyword matching preserved through server normalizeProductConfig for POI drawer (相关门票与商品)
+  assert.ok(
+    productsForStop(
+      normalized.filter((p) => p.city === '杭州'),
+      '柳浪闻莺'
+    ).length >= 1
+  );
+  assert.ok(
+    productsForStop(
+      normalized.filter((p) => p.city === '上海'),
+      '武康路'
+    ).length >= 1
+  );
+  assert.ok(
+    productsForStop(
+      normalized.filter((p) => p.city === '苏州'),
+      '拙政园'
+    ).length >= 1
+  );
+  assert.ok(
+    productsForStop(
+      normalized.filter((p) => p.city === '南京'),
+      '南京博物院'
+    ).length >= 1
+  );
+  assert.ok(
+    productsForStop(
+      normalized.filter((p) => p.city === '南京'),
+      '老门东'
+    ).length >= 1
+  );
 });
