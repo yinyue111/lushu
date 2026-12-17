@@ -260,7 +260,7 @@ export const curatedRoutes = [
         name: '鸡鸣寺',
         area: '玄武湖畔',
         stay: '90 分钟',
-        cost: '10 元',
+        cost: '门票 10 元',
         verify: '编辑建议：游览后可顺路登台城段明城墙远眺玄武湖',
         risk: '春季樱花季与周末香客较多',
         score: 85,
@@ -299,7 +299,7 @@ export const curatedRoutes = [
 
 export const inspirationPhotos = [
   { city: '杭州', poi: '西湖', title: '西湖日落', source: '目的地图片', image: localImage('/assets/hangzhou-west-lake.webp') },
-  { city: '杭州', poi: '龙井茶园', title: '茶山晨雾', source: '目的地图片', image: localImage('/assets/hangzhou-tea.webp') },
+  { city: '杭州', poi: '南宋御街', title: '河坊老街夜景', source: '目的地图片', image: localImage('/assets/old-street.webp') },
   { city: '上海', poi: '陆家嘴', title: '浦江天际线', source: '目的地图片', image: localImage('/assets/shanghai-skyline.webp') },
   { city: '上海', poi: '外滩', title: '城市水岸', source: '目的地图片', image: localImage('/assets/shanghai-bund.webp') },
   { city: '苏州', poi: '平江路', title: '江南水巷', source: '目的地图片', image: localImage('/assets/suzhou-water-town.webp') },

@@ -18,7 +18,7 @@ import {
 } from '../../lib/api';
 import { recheckSummaryText } from '../../lib/recheck';
 import { profileRoutebookFields } from '../../lib/profile';
-import { recordProductClick as recordProductClickTelemetry } from '../../lib/productTelemetry';
+import { canonicalTelemetryRouteId, recordProductClick as recordProductClickTelemetry } from '../../lib/productTelemetry';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 import { downloadTripIcs, readTripReminders, requestTripNotification } from '../../lib/reminders';
 import { preserveRoutebookConflictDraft } from '../../lib/routebookConflict';
@@ -50,6 +50,24 @@ import {
 } from '../../lib/routebookAdjust.js';
 import { searchPois, proposeRoutebookPatch, applyRoutebookPatch } from '../../lib/api';
 
+const LOCAL_ADJUST_NOTE = '本次未调用生成模型（0 Token）';
+
+function editSnapshot(book) {
+  return { ...snapshotStops(book), transportPreference: book.transportPreference };
+}
+
+function dayText(day) {
+  return String(day).replace(/^Day\s*(\d+)$/i, '第 $1 天');
+}
+
+// 时间分隔符或前导零的变化不计入实际调整站数。
+function timeKey(time) {
+  return String(time ?? '')
+    .match(/\d{1,2}:\d{2}/g)
+    ?.map((clock) => clock.padStart(5, '0'))
+    .join('-');
+}
+
 /**
  * All routebook mutations of the route page (edit, reorder, variants, save, copy,
  * favourite, reminders, product clicks, conflict recovery). Behaviour is unchanged
@@ -70,6 +88,8 @@ export function useRoutebookActions({
   const [shareState, setShareState] = useState('');
   const [saving, setSaving] = useState(false);
   const [variantState, setVariantState] = useState('');
+  const [adjustFeedback, setAdjustFeedback] = useState(/** @type {{ title: string, lines: string[], changed: boolean } | null} */ (null));
+  const clearAdjustFeedback = () => setAdjustFeedback(null);
   const [recheckState, setRecheckState] = useState({ busy: false, message: '' });
   const routebookSyncSequenceRef = useRef(0);
   const cloudMutationQueueRef = useRef(Promise.resolve());
@@ -94,7 +114,8 @@ export function useRoutebookActions({
   // base 默认取渲染闭包里的 routebook；异步回调（如改名坐标重校验）应显式传
   // latestRoutebookRef.current，避免用过期闭包覆盖用户后续编辑。
   function pushUndo(base = latestRoutebookRef.current) {
-    undoStackRef.current = [...undoStackRef.current.slice(-29), snapshotStops(base)];
+    clearAdjustFeedback();
+    undoStackRef.current = [...undoStackRef.current.slice(-29), editSnapshot(base)];
     redoStackRef.current = [];
     setUndoEpoch((n) => n + 1);
   }
@@ -417,43 +438,55 @@ export function useRoutebookActions({
   }
 
   function shiftDayStart(deltaMinutes = 60, targetDay = undefined) {
+    if (!canEdit) return;
+    setShareState('');
+    const title = deltaMinutes >= 0 ? '晚点出发' : '早点出发';
     const dayList = targetDay
       ? [targetDay]
       : Array.isArray(routebook.days) && routebook.days.length
         ? routebook.days
         : [...new Set(stops.map((s) => s.day || 'Day 1'))];
     let working = stops;
-    let changed = false;
+    const lines = [];
     for (const day of dayList) {
-      const firstStop = working.find((s) => (s.day || 'Day 1') === day);
+      const firstIndex = working.findIndex((s) => (s.day || 'Day 1') === day);
+      const firstStop = working[firstIndex];
       if (!firstStop) continue;
       const m = /^(\d{1,2}):(\d{2})/.exec(String(firstStop.time ?? '').trim());
-      const curMin = m ? Number(m[1]) * 60 + Number(m[2]) : 9 * 60 + 30;
+      if (!m || Number(m[1]) >= 24 || Number(m[2]) >= 60) continue;
+      const curMin = Number(m[1]) * 60 + Number(m[2]);
       const nextMin = Math.max(7 * 60, Math.min(14 * 60, curMin + deltaMinutes));
+      if (!deltaMinutes || (deltaMinutes > 0 ? nextMin <= curMin : nextMin >= curMin)) continue;
+      let shifted;
       if (deltaMinutes >= 0) {
-        const shifted = shiftSubsequentDayTimes(working, day, firstStop.id, nextMin);
-        if (shifted.some((item, idx) => item !== working[idx])) {
-          working = shifted;
-          changed = true;
-        }
+        shifted = shiftSubsequentDayTimes(working, day, firstStop.id, nextMin);
       } else {
         const diff = nextMin - curMin;
-        if (diff !== 0) {
-          working = working.map((s) => {
-            if ((s.day || 'Day 1') !== day) return s;
-            const shiftedTime = String(s.time ?? '').replace(/(\d{1,2}):(\d{2})/g, (_all, hh, mm) => {
-              const total = Math.max(6 * 60, Math.min(23 * 60 + 30, Number(hh) * 60 + Number(mm) + diff));
-              return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-            });
-            return shiftedTime !== s.time ? { ...s, time: shiftedTime } : s;
+        shifted = working.map((s) => {
+          if ((s.day || 'Day 1') !== day) return s;
+          const shiftedTime = String(s.time ?? '').replace(/(\d{1,2}):(\d{2})/g, (_all, hh, mm) => {
+            const total = Math.max(6 * 60, Math.min(23 * 60 + 30, Number(hh) * 60 + Number(mm) + diff));
+            return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
           });
-          changed = true;
-        }
+          return shiftedTime !== s.time ? { ...s, time: shiftedTime } : s;
+        });
       }
+      const firstAfter = shifted[firstIndex];
+      if (timeKey(firstAfter.time) === timeKey(firstStop.time)) continue;
+      let affected = 0;
+      working = shifted.map((stop, index) => {
+        if (stop === working[index] || timeKey(stop.time) === timeKey(working[index].time)) return working[index];
+        affected++;
+        return stop;
+      });
+      lines.push(`${dayText(day)}首站 ${firstStop.time} → ${firstAfter.time}，共调整 ${affected} 站`);
     }
-    if (!changed) return;
-    updateRoutebook(working, { editReason: deltaMinutes >= 0 ? '晚点出发' : '早点出发' });
-    setShareState(deltaMinutes >= 0 ? '已把出发与后续站点时间顺延，可随时撤销' : '已把出发时间提前，可随时撤销');
+    if (!lines.length) {
+      setAdjustFeedback({ title, lines: ['首站时间暂时无法继续调整，未改动路线与时间'], changed: false });
+      return;
+    }
+    updateRoutebook(working, { editReason: title });
+    setAdjustFeedback({ title, lines: [...lines, LOCAL_ADJUST_NOTE], changed: true });
   }
 
   function reorderByMode(mode) {
@@ -463,17 +496,31 @@ export function useRoutebookActions({
       city: routebook.city
     });
     const days = orderedDays(reordered, routebook.days);
-    const changedDays = days.filter((day) => {
-      const beforeIds = stops.filter((s) => (s.day || 'Day 1') === day).map((s) => stopKey(s.id));
-      const afterIds = reordered.filter((s) => (s.day || 'Day 1') === day).map((s) => stopKey(s.id));
-      return beforeIds.length !== afterIds.length || beforeIds.some((id, idx) => id !== afterIds[idx]);
+    let movedCount = 0;
+    let firstMove = '';
+    const changedDays = [];
+    for (const day of days) {
+      const before = stops.filter((s) => (s.day || 'Day 1') === day);
+      const after = reordered.filter((s) => (s.day || 'Day 1') === day);
+      const previousCount = movedCount;
+      after.forEach((stop, index) => {
+        const prev = before[index];
+        if (stop === prev || (prev && stopKey(stop.id) && stopKey(stop.id) === stopKey(prev.id))) return;
+        if (!firstMove) firstMove = prev ? `${dayText(day)}第 ${index + 1} 站：${prev.name} → ${stop.name}` : `${dayText(day)}新增：${stop.name}`;
+        movedCount++;
+      });
+      if (movedCount > previousCount || before.length !== after.length) changedDays.push(day);
+    }
+    if (changedDays.length === 0) {
+      const message = '当前顺序已符合该偏好，未改动路线与时间';
+      setAdjustFeedback({ title: mode, lines: [message], changed: false });
+      setShareState(message);
+      return null;
+    }
+    const nextStops = retimeReorderedDays(reordered, changedDays, {
+      constraints: routebook.constraints,
+      allDays: routebook.days
     });
-    const nextStops = changedDays.length
-      ? retimeReorderedDays(reordered, changedDays, {
-          constraints: routebook.constraints,
-          allDays: routebook.days
-        })
-      : reordered;
     updateRoutebook(nextStops, {
       editReason: `${mode}重排`,
       validations: [
@@ -481,12 +528,15 @@ export function useRoutebookActions({
           id: `mode-${Date.now()}`,
           label: `${mode}重排`,
           state: '已应用',
-          detail: changedDays.length
-            ? `已按${mode}偏好重排（保留正餐时段与首末日车站衔接），仍需出发前复核营业时间和交通。`
-            : `当前顺序已符合${mode}偏好（保留既有站点时间与已查车程）。`
+          detail: `已按${mode}偏好重排（保留正餐时段与首末日车站衔接），仍需出发前复核营业时间和交通。`
         },
         ...(routebook.validations ?? []).slice(0, 5)
       ]
+    });
+    setAdjustFeedback({
+      title: `${mode} · 已调整 ${changedDays.length} 天，移动 ${movedCount} 站`,
+      lines: [firstMove, LOCAL_ADJUST_NOTE],
+      changed: true
     });
     return nextStops;
   }
@@ -786,12 +836,13 @@ export function useRoutebookActions({
   }
 
   function recordProductClick(item) {
+    if (!item?.url) return;
     const isSeedCard = !item.analyticsReady;
     const payload = {
       ...item,
       productId: item.id || `${item.provider}-${item.title}`,
       profileId: profile.id,
-      routeId: routebook.publicId || routebook.id,
+      routeId: canonicalTelemetryRouteId(routebook),
       routeTitle: routebook.title,
       city: routebook.city,
       creatorId: routebook.creator?.id,
@@ -809,7 +860,7 @@ export function useRoutebookActions({
           if (data?.click) mergeServerClickIntoLocal(payload, data.click, profile.id);
         })
         .catch(() => {});
-      if (item.url) window.open(item.url, '_blank', 'noopener,noreferrer');
+      window.open(item.url, '_blank', 'noopener,noreferrer');
       return;
     }
     const existing = safeReadClicks();
@@ -824,7 +875,41 @@ export function useRoutebookActions({
       .catch(() => {
         if (!localStored) setShareState('链接已打开，但这次点击没记下来');
       });
-    if (item.url) window.open(item.url, '_blank', 'noopener,noreferrer');
+    window.open(item.url, '_blank', 'noopener,noreferrer');
+  }
+
+  async function refreshCompanionFeedback() {
+    const routeId = routebook.publicId || routebook.id;
+    if (!canEdit || !routeId) return false;
+    try {
+      const { routebook: remote, offlineCache } = await getRoutebookRemote(routeId);
+      const latest = latestRoutebookRef.current;
+      if ((latest?.publicId || latest?.id) !== routeId) return false;
+      if (offlineCache) {
+        setShareState('当前只能读取离线记录，联网后再刷新同行反馈');
+        return false;
+      }
+      const hasCompanions = Array.isArray(remote?.companions);
+      const hasLedger = remote?.expenseLedger != null && typeof remote.expenseLedger === 'object';
+      if (!hasCompanions && !hasLedger) {
+        setShareState('暂时没有新的同行反馈，已保留当前内容');
+        return false;
+      }
+      // 读取期间可能有新的本地编辑。只在同一本路书的最新状态上合并同行字段。
+      setRoutebook((current) => {
+        if (!current || (current.publicId || current.id) !== routeId) return current;
+        return {
+          ...current,
+          ...(hasCompanions ? { companions: remote.companions } : {}),
+          ...(hasLedger ? { expenseLedger: remote.expenseLedger } : {})
+        };
+      });
+      setShareState(hasCompanions ? `已刷新同行反馈，当前 ${remote.companions.length} 人参与` : '已刷新同行账单');
+      return true;
+    } catch {
+      setShareState('暂时没能刷新同行反馈，已保留当前内容，稍后再试');
+      return false;
+    }
   }
 
   async function favoriteRoute() {
@@ -929,16 +1014,24 @@ export function useRoutebookActions({
   }
 
   function undoEdit() {
+    clearAdjustFeedback();
     const prev = undoStackRef.current.pop();
     if (!prev) {
       setShareState('没有可撤销的步骤');
       return;
     }
-    redoStackRef.current.push(snapshotStops(latestRoutebookRef.current));
+    redoStackRef.current.push(editSnapshot(latestRoutebookRef.current));
     setUndoEpoch((n) => n + 1);
     updateRoutebook(
       prev.stops,
-      { days: prev.days, routeLegs: prev.routeLegs, validations: prev.validations, activeVariantId: prev.activeVariantId, editReason: '撤销' },
+      {
+        days: prev.days,
+        routeLegs: prev.routeLegs,
+        validations: prev.validations,
+        activeVariantId: prev.activeVariantId,
+        transportPreference: prev.transportPreference,
+        editReason: '撤销'
+      },
       latestRoutebookRef.current,
       { recordUndo: false }
     );
@@ -946,6 +1039,7 @@ export function useRoutebookActions({
   }
 
   function redoEdit() {
+    clearAdjustFeedback();
     const next = redoStackRef.current.pop();
     if (!next) {
       setShareState('没有可重做的步骤');
@@ -955,7 +1049,14 @@ export function useRoutebookActions({
     setUndoEpoch((n) => n + 1);
     updateRoutebook(
       next.stops,
-      { days: next.days, routeLegs: next.routeLegs, validations: next.validations, activeVariantId: next.activeVariantId, editReason: '重做' },
+      {
+        days: next.days,
+        routeLegs: next.routeLegs,
+        validations: next.validations,
+        activeVariantId: next.activeVariantId,
+        transportPreference: next.transportPreference,
+        editReason: '重做'
+      },
       latestRoutebookRef.current,
       { recordUndo: false }
     );
@@ -1019,9 +1120,20 @@ export function useRoutebookActions({
   }
 
   function applyTransportPreference(mode) {
+    if (!canEdit) return;
+    const label = LEG_TRANSPORT_OPTIONS.find((option) => option.value === mode)?.label || mode;
+    const affected = stops.filter((stop) => stop.transportMode !== mode).length;
+    if (!affected) {
+      setAdjustFeedback({ title: '交通偏好', lines: [`当前已使用${label}，未改动路线与时间`], changed: false });
+      return;
+    }
     const next = stops.map((stop) => ({ ...stop, transportMode: mode }));
     updateRoutebook(next, { editReason: '交通偏好', transportPreference: mode });
-    setShareState('已套用交通偏好到各站，正在重核道路…');
+    setAdjustFeedback({
+      title: `交通偏好已切换为${label}`,
+      lines: [`已更新 ${affected} 站的交通偏好，站点顺序与时间不变`, LOCAL_ADJUST_NOTE],
+      changed: true
+    });
     recheckRoute({ auto: true });
   }
 
@@ -1169,6 +1281,9 @@ export function useRoutebookActions({
   return {
     shareState,
     setShareState,
+    adjustFeedback,
+    clearAdjustFeedback,
+    refreshCompanionFeedback,
     saving,
     variantState,
     syncLabel,

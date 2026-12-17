@@ -20,7 +20,21 @@ export function stopNavigationUrl(stop, city) {
 }
 
 export function buildQrSvgMarkup(url, pixelSize = 84) {
-  const { size, modules } = encodeQrMatrix(url);
+  let matrix;
+  try {
+    matrix = encodeQrMatrix(url);
+  } catch {
+    try {
+      const short = new URL(url);
+      const name = short.searchParams.get('name');
+      if (name) short.searchParams.set('name', Array.from(name).slice(0, 10).join(''));
+      if (short.searchParams.get('src') === 'trusted-routebook') short.searchParams.delete('src');
+      matrix = encodeQrMatrix(short.href);
+    } catch {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84" width="${pixelSize}" height="${pixelSize}" role="img" aria-label="地址较长，请在高德搜站名"><rect x="1" y="1" width="82" height="82" rx="8" fill="white" stroke="#a1a1aa"/><g text-anchor="middle" font-size="11" fill="#3f3f46"><text x="42" y="37">地址较长</text><text x="42" y="54">请在高德搜站名</text></g></svg>`;
+    }
+  }
+  const { size, modules } = matrix;
   const quiet = 2;
   const total = size + quiet * 2;
   const rects = [];
@@ -58,7 +72,7 @@ export function buildPrintableItineraryHtml(routebook) {
               <div class="stop-meta">${escapeHtml(meta)}</div>
               ${tip ? `<div class="stop-tip">留意：${escapeHtml(tip)}</div>` : ''}
             </div>
-            <div class="stop-qr">${qrSvg}<span>扫码导航</span></div>
+            <div class="stop-qr">${qrSvg}${qrSvg.includes('高德导航二维码') ? '<span>扫码导航</span>' : ''}</div>
           </div>`;
         })
         .join('');

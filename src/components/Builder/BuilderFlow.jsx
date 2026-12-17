@@ -101,7 +101,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
   const [city, setCity] = useState(initialCity);
   const [cityQuery, setCityQuery] = useState(initialDraft?.cityQuery ?? initialCity);
   const [citySuggestions, setCitySuggestions] = useState([]);
-  const [guide, setGuide] = useState(defaults.guide ?? initialDraft?.guide ?? '');
+  const [guide, setGuideText] = useState(defaults.guide ?? initialDraft?.guide ?? '');
   const [constraints, setConstraints] = useState(initialConstraints);
   const [screenshotNotes, setScreenshotNotes] = useState(initialDraft?.screenshotNotes ?? []);
   const [loading, setLoading] = useState(false);
@@ -122,16 +122,17 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
   const [cancelState, setCancelState] = useState({ busy: false, error: '' });
   const activeJobRef = useRef(null);
   const [importState, setImportState] = useState({ loading: false, sources: initialDraft?.importedSources ?? [], error: '' });
+  const [importNotice, setImportNotice] = useState('');
   const [ocrState, setOcrState] = useState({ loading: false, places: initialDraft?.ocrPlaces ?? [], warnings: initialDraft?.ocrWarnings ?? [] });
   const [initialCandidatePlaces] = useState(() =>
     defaults.guide
       ? candidatesForPrefilledGuide(stripShareCommandBoilerplate(defaults.guide), [], { knownPlaces: knownPlacesForCity(initialCity) })
       : (initialDraft?.candidatePlaces ?? [])
   );
-  const [candidatePlaces, setCandidatePlaces] = useState(initialCandidatePlaces);
+  const [candidatePlaces, setCandidateList] = useState(initialCandidatePlaces);
   const [manualPlace, setManualPlace] = useState(initialDraft?.manualPlace ?? '');
   const mountedRef = useRef(true);
-  const guideRef = useRef(defaults.guide ?? initialDraft?.guide ?? '');
+  const guideRef = useRef(guide);
   const candidatePlacesRef = useRef(initialCandidatePlaces);
   const importSourcesRef = useRef(initialDraft?.importedSources ?? []);
   const generationSequence = useRef(0);
@@ -199,22 +200,10 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     const text = String(note ?? '');
     return !text.endsWith('（正在 OCR 识别）') && !text.endsWith('（已取消）');
   });
-  const fullGuide = [
-    guide,
-    candidatePlaces.length ? buildCandidateGuide(candidatePlaces) : '',
-    promptScreenshotNotes.length ? `截图/收藏补充：${promptScreenshotNotes.join('；')}` : '',
-    constraints.date ? `出行日期：${constraints.date}` : '',
-    constraints.base ? `住宿/出发地：${constraints.base}` : '',
-    constraints.transport ? `交通偏好：${constraints.transport}` : '',
-    constraints.theme?.length ? `主题偏好：${constraints.theme.join('、')}` : ''
-  ]
-    .filter(Boolean)
-    .join('\n');
-
   const hasGuideInput = hasActionableGuideInput({ guide, sources: importState.sources, candidates: candidatePlaces, ocrPlaces: ocrState.places });
   const [cityClosed, setCityClosed] = useState(false);
-  const canProceed = step === 0 ? Boolean(cityQuery.trim()) && !cityClosed : step === 1 ? hasGuideInput : step === 2;
   const urlsPendingImport = useMemo(() => findUnimportedUrls(guide, importState.sources), [guide, importState.sources]);
+  const canProceed = step === 0 ? Boolean(cityQuery.trim()) && !cityClosed : step === 1 ? hasGuideInput || urlsPendingImport.length > 0 : step === 2;
   const failedImportUrls = useMemo(() => findFailedImportUrls(guide, importState.sources), [guide, importState.sources]);
 
   useEffect(() => {
@@ -252,35 +241,48 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     // eslint-disable-next-line react-hooks/exhaustive-deps -- auto-import must fire once per step change, not whenever the URL list or handler identity changes.
   }, [defaults.autoImport, step]);
 
+  // Import can finish before React commits the next render. Keep the submission snapshot current at every write.
+  function setGuide(value) {
+    guideRef.current = value;
+    setGuideText(value);
+  }
+
+  function setCandidatePlaces(update) {
+    const next = typeof update === 'function' ? update(candidatePlacesRef.current) : update;
+    candidatePlacesRef.current = next;
+    setCandidateList(next);
+  }
+
   async function handleImportLinks({ retryFailed = false, silentWhenComplete = false } = {}) {
     if (importPromise.current) return importPromise.current;
     const uniqueUrls = [
-      ...new Set([...findUnimportedUrls(guide, importState.sources), ...(retryFailed ? findFailedImportUrls(guide, importState.sources) : [])])
+      ...new Set([
+        ...findUnimportedUrls(guideRef.current, importSourcesRef.current),
+        ...(retryFailed ? findFailedImportUrls(guideRef.current, importSourcesRef.current) : [])
+      ])
     ];
     if (!uniqueUrls.length) {
       if (!silentWhenComplete) setImportState((prev) => ({ ...prev, error: '' }));
-      return true;
+      return [];
     }
     importAbort.current?.abort();
     const ctrl = new AbortController();
     importAbort.current = ctrl;
+    setError('');
+    setImportNotice('');
     setImportState((prev) => ({ ...prev, loading: true, error: '' }));
     const task = importGuide(uniqueUrls, ctrl.signal)
       .then((data) => {
         if (!mountedRef.current || ctrl.signal.aborted) return false;
-        setImportState((prev) => {
-          const sources = mergeImportedSources(prev.sources, data.sources ?? []);
-          importSourcesRef.current = sources;
-          return { loading: false, sources, error: '' };
-        });
-        if (data.guideText && (data.sources ?? []).some((s) => s?.status === 'fetched'))
-          setGuide((prev) => {
-            const next = prev.includes(data.guideText) ? prev : [prev.trim(), data.guideText].filter(Boolean).join('\n\n');
-            guideRef.current = next;
-            return next;
-          });
-        addCandidatePlaces(extractCandidatePlacesFromSources(data.sources ?? [], knownPlacesForCity(city)));
-        return true;
+        const incoming = data.sources ?? [];
+        const sources = mergeImportedSources(importSourcesRef.current, incoming);
+        importSourcesRef.current = sources;
+        setImportState({ loading: false, sources, error: '' });
+        if (data.guideText && incoming.some((s) => s?.status === 'fetched') && !guideRef.current.includes(data.guideText)) {
+          setGuide([guideRef.current.trim(), data.guideText].filter(Boolean).join('\n\n'));
+        }
+        addCandidatePlaces(extractCandidatePlacesFromSources(incoming, knownPlacesForCity(city)));
+        return incoming;
       })
       .catch((e) => {
         if (!mountedRef.current || ctrl.signal.aborted) return false;
@@ -332,6 +334,18 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         if (ctrl.signal.aborted || generationSequence.current !== generationId) return;
         activeProfile = localProfile;
       }
+      const places = candidatePlacesRef.current;
+      const fullGuide = [
+        guideRef.current,
+        buildCandidateGuide(places),
+        promptScreenshotNotes.length ? `截图/收藏补充：${promptScreenshotNotes.join('；')}` : '',
+        constraints.date ? `出行日期：${constraints.date}` : '',
+        constraints.base ? `住宿/出发地：${constraints.base}` : '',
+        constraints.transport ? `交通偏好：${constraints.transport}` : '',
+        constraints.theme?.length ? `主题偏好：${constraints.theme.join('、')}` : ''
+      ]
+        .filter(Boolean)
+        .join('\n');
       const data = await startGenerationJob(
         {
           city,
@@ -344,10 +358,10 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
             ...constraints,
             // Places marked 必去 in the candidate list are must-go constraints too, so the
             // routebook's 必去与避开 check and the constraint metrics can verify them.
-            mustGo: mergeMustGoConstraint(constraints.mustGo, candidatePlaces),
+            mustGo: mergeMustGoConstraint(constraints.mustGo, places),
             theme: constraints.theme?.join('、')
           },
-          importedSources: importState.sources
+          importedSources: importSourcesRef.current
         },
         ctrl.signal
       );
@@ -500,18 +514,17 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     onBack();
   }
 
-  function syncMustGoFromCandidates() {
-    setConstraints((prev) => {
-      const merged = mergeMustGoConstraint(prev.mustGo, candidatePlacesRef.current);
-      return merged === prev.mustGo ? prev : { ...prev, mustGo: merged };
-    });
-  }
-
   async function quickGenerate() {
     if (!guardLogin('你填的内容都在。没有账号？用邮箱注册就行，不用邀请码。', () => quickGenerate())) return;
     if (urlsPendingImport.length) {
       const imported = await handleImportLinks({ silentWhenComplete: true });
       if (!imported || !mountedRef.current) return;
+      setImportNotice(
+        imported.some((source) => source?.status === 'fetched')
+          ? '已提取攻略内容，确认想去的地点后生成。'
+          : '暂时没读到攻略正文，可以粘贴正文、上传截图或手动加地点。'
+      );
+      return;
     }
     if (
       !hasActionableGuideInput({
@@ -525,7 +538,6 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
       return;
     }
     if (!modelHealth?.ready || quotaExhausted) {
-      syncMustGoFromCandidates();
       setStep(2);
       return;
     }
@@ -561,7 +573,6 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         );
         return;
       }
-      syncMustGoFromCandidates();
       setStep(2);
       return;
     }
@@ -655,14 +666,18 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
             `${index + 1}. ${place.name}${place.time ? `｜${place.time}` : ''}${place.price ? `｜${place.price}` : ''}${place.note ? `｜${place.note}` : ''}`
         )
       ].filter(Boolean);
-      setGuide((prev) => `${prev}${prev ? '\n\n' : ''}${lines.join('\n')}`);
+      setGuide([guideRef.current, lines.join('\n')].filter(Boolean).join('\n\n'));
     } catch (e) {
       if (!mountedRef.current || ctrl.signal.aborted) return;
       setOcrState({ loading: false, places: [], warnings: [e.message] });
       finishNotes('OCR 识别失败，待手动复核');
       setGuide(
-        (prev) =>
-          `${prev}${prev ? '\n' : ''}已上传截图：${files.map((file) => file.name).join('、')}。截图暂未识别成功，请结合文件名线索和手动补充正文生成路线，未识别内容需标记为待复核。`
+        [
+          guideRef.current,
+          `已上传截图：${files.map((file) => file.name).join('、')}。截图暂未识别成功，请结合文件名线索和手动补充正文生成路线，未识别内容需标记为待复核。`
+        ]
+          .filter(Boolean)
+          .join('\n')
       );
     } finally {
       // 批次被中断（切换新批次或离开页面）时统一收尾占位备注，
@@ -694,28 +709,24 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
           mustGo: keepDecision ? existing.mustGo : (place.mustGo ?? existing?.mustGo ?? false)
         });
       }
-      const next = [...map.values()].slice(0, MAX_CANDIDATE_PLACES);
-      candidatePlacesRef.current = next;
-      return next;
+      return [...map.values()].slice(0, MAX_CANDIDATE_PLACES);
     });
   }
 
-  function handleGuideChange(value) {
-    guideRef.current = value;
+  function handleGuideChange(value, nextCity = city) {
+    if (nextCity !== city) commitCity(nextCity);
+    setImportNotice('');
+    setError('');
     setGuide(value);
     // Re-derive text candidates from the whole text (after stripping share-command wrappers).
-    setCandidatePlaces((prev) => {
-      const next = reconcileTextCandidates(prev, extractPlaceCandidates(stripShareCommandBoilerplate(value), { knownPlaces: knownPlacesForCity(city) }));
-      candidatePlacesRef.current = next;
-      return next;
-    });
+    const extracted = extractPlaceCandidates(stripShareCommandBoilerplate(value), { knownPlaces: knownPlacesForCity(nextCity) });
+    setCandidatePlaces((prev) => reconcileTextCandidates(prev, extracted));
   }
 
   function resumeSavedDraft() {
     if (!savedDraft) return;
     setCity(savedDraft.city ?? city);
     setCityQuery(savedDraft.cityQuery ?? savedDraft.city ?? cityQuery);
-    guideRef.current = savedDraft.guide ?? '';
     setGuide(savedDraft.guide ?? '');
     setConstraints({ ...defaultConstraints, ...(savedDraft.constraints ?? {}) });
     setScreenshotNotes(savedDraft.screenshotNotes ?? []);
@@ -724,9 +735,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
     setImportState({ loading: false, sources, error: '' });
     const places = savedDraft.ocrPlaces ?? [];
     setOcrState({ loading: false, places, warnings: savedDraft.ocrWarnings ?? [] });
-    const candidates = savedDraft.candidatePlaces ?? [];
-    candidatePlacesRef.current = candidates;
-    setCandidatePlaces(candidates);
+    setCandidatePlaces(savedDraft.candidatePlaces ?? []);
     setManualPlace(savedDraft.manualPlace ?? '');
     setStep(Math.min(2, Math.max(0, Number(savedDraft.step) || 0)));
     setDraftResolution('resume');
@@ -744,11 +753,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
   }
 
   function updateCandidate(index, patch) {
-    setCandidatePlaces((prev) => {
-      const next = prev.map((place, currentIndex) => (currentIndex === index ? { ...place, ...patch, decided: true } : place));
-      candidatePlacesRef.current = next;
-      return next;
-    });
+    setCandidatePlaces((prev) => prev.map((place, currentIndex) => (currentIndex === index ? { ...place, ...patch, decided: true } : place)));
   }
 
   const needsAccessCode = modelHealth?.access === 'needs-access-code' && modelHealth?.modelReady !== false;
@@ -868,14 +873,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
           创建我的路书 · 第 {step + 1} 步，共 {builderStepLabels.length} 步
         </span>
         <div className="mt-3">
-          <Stepper
-            labels={builderStepLabels}
-            step={step}
-            onSelectStep={(target) => {
-              if (target === 2) syncMustGoFromCandidates();
-              setStep(target);
-            }}
-          />
+          <Stepper labels={builderStepLabels} step={step} onSelectStep={setStep} />
         </div>
       </header>
 
@@ -910,21 +908,14 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
         {step === 1 && (
           <StepGuide
             city={city}
-            onSwitchCity={(nextCity) => {
-              const committed = commitCity(nextCity);
-              if (committed) {
-                const extracted = extractPlaceCandidates(stripShareCommandBoilerplate(guideRef.current), {
-                  knownPlaces: knownPlacesForCity(committed)
-                });
-                setCandidatePlaces((prev) => reconcileTextCandidates(prev, extracted));
-              }
-            }}
+            onSwitchCity={(nextCity) => handleGuideChange(guideRef.current, nextCity)}
             guide={guide}
             setGuide={handleGuideChange}
             handleScreenshotFiles={handleScreenshotFiles}
             urlsPendingImport={urlsPendingImport}
             failedImportUrls={failedImportUrls}
             importState={importState}
+            importNotice={importNotice}
             hasUrls={hasUrls}
             handleImportLinks={handleImportLinks}
             candidatePlaces={candidatePlaces}
@@ -940,6 +931,7 @@ export default function BuilderFlow({ modelHealth, defaults = {}, onGenerated, o
           <StepPrefs
             city={city}
             constraints={constraints}
+            candidateMustGo={mergeMustGoConstraint('', candidatePlaces)}
             setConstraints={setConstraints}
             toggleTheme={toggleTheme}
             options={{ durations, budgets, tempos, companions, transports, mealPlans, themes }}

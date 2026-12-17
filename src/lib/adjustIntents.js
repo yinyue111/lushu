@@ -147,12 +147,13 @@ export function parseAdjustIntent(text, ctx = {}) {
 
   // L1: late / early start shift ("晚点出发" / "早上睡个懒觉" / "早点出发")
   if (!hasComplexAddOrReplace && raw.length <= 22) {
+    const shiftDay = /每天|每一天|各天|全程|所有天|全部/.test(raw) ? null : day || ctx.activeDay;
     if (/(?:晚点|晚一点|推迟|延后)(?:出发|出门|起床|开始)|睡(?:个)?懒觉|不想早起/.test(raw)) {
       return {
         kind: 'shift_day_start',
         confidence: 0.9,
-        label: day ? `把 ${day} 出发与后续站点顺延 1 小时` : '把各天出发与后续站点顺延 1 小时',
-        params: { deltaMinutes: 60, ...(day ? { day } : {}) },
+        label: shiftDay ? `把 ${shiftDay} 出发与后续站点顺延 1 小时` : '把各天出发与后续站点顺延 1 小时',
+        params: { deltaMinutes: 60, ...(shiftDay ? { day: shiftDay } : {}) },
         level: 'L1'
       };
     }
@@ -160,8 +161,8 @@ export function parseAdjustIntent(text, ctx = {}) {
       return {
         kind: 'shift_day_start',
         confidence: 0.88,
-        label: day ? `把 ${day} 出发时间提前 1 小时` : '把各天出发时间提前 1 小时',
-        params: { deltaMinutes: -60, ...(day ? { day } : {}) },
+        label: shiftDay ? `把 ${shiftDay} 出发时间提前 1 小时` : '把各天出发时间提前 1 小时',
+        params: { deltaMinutes: -60, ...(shiftDay ? { day: shiftDay } : {}) },
         level: 'L1'
       };
     }

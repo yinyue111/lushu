@@ -3,7 +3,7 @@
 import { cityCenters, isValidCoordinate } from '../../lib/coordinates';
 import { clickStorageKey, safeWriteJsonStorage } from '../../lib/storage';
 import { getProfile } from '../../lib/profile';
-import { isExternalSearchEntry } from '../../lib/products';
+import { isExternalSearchEntry, isTicketProduct, isTongchengProduct } from '../../lib/products';
 import { PUBLIC_TRUST_SAMPLE_THRESHOLD, formatVerifiedDate, getRouteTrustPresentation } from '../../lib/trust';
 import { coordinateVerificationLevel, routeEvidenceScore } from '../../lib/trustSignals';
 import { sumStopCosts } from '../../lib/cost';
@@ -58,15 +58,44 @@ export function mergeServerClickIntoLocal(localPayload, serverClick, profileId) 
   safeWriteJsonStorage(clickStorageKey(profileId), [merged, ...rest].slice(0, 100));
 }
 
-// 优先消费服务端透传的 linkType/deepLinkStatus：种子搜索卡（seed-search/search）
-// 或深链未就绪（deepLinkStatus 非 ready/verified）一律明示「外部搜索入口」。
+export function isUsableClaim(c) {
+  return c && !c.reported && c.status !== 'reported' && c.status !== 'disputed' && c.status !== 'pending';
+}
+
+export function productCategoryKind(item) {
+  const type = String(item?.type || '');
+  if (/船票|游船|画舫/.test(type)) return 'boat';
+  if (/酒店|住宿/.test(type)) return 'hotel';
+  if (/玩乐|度假/.test(type)) return 'play';
+  if (isTicketProduct(item) || item?.isFreeReservation) return 'ticket';
+  return 'other';
+}
+
+const TONGCHENG_LABELS = {
+  ticket: ['同程门票', '去同程看门票'],
+  boat: ['同程船票', '去同程看船票'],
+  hotel: ['同程酒店', '去同程看酒店'],
+  play: ['同程玩乐', '去同程逛玩乐'],
+  other: ['同程旅行', '去同程查看']
+};
+
+function isSearchLink(item) {
+  return isExternalSearchEntry(item) || item.matchLevel === 'generic' || item.linkKind === 'search';
+}
+
 export function productLinkLabel(item) {
+  if (isSearchLink(item)) return item.provider ? `${item.provider} · 外部搜索入口` : '外部搜索入口';
+  if (isTongchengProduct(item)) return TONGCHENG_LABELS[productCategoryKind(item)][0];
   if (item.deepLinkStatus === 'verified') return item.provider ? `${item.provider} · 直达链接` : '直达链接';
-  if (item.deepLinkStatus === 'ready' && !isExternalSearchEntry(item)) return item.provider || '直达链接';
-  if (isExternalSearchEntry(item) || item.matchLevel === 'generic' || item.linkKind === 'search') {
-    return item.provider ? `${item.provider} · 外部搜索入口` : '外部搜索入口';
-  }
+  if (item.deepLinkStatus === 'ready') return item.provider || '直达链接';
   return item.provider || '外部服务';
+}
+
+export function productCtaLabel(item, reservationLabel = '去同程看预约') {
+  if (!item.url) return '暂无链接';
+  if (isSearchLink(item)) return '去外部搜索';
+  if (isTongchengProduct(item)) return item.isFreeReservation ? reservationLabel : TONGCHENG_LABELS[productCategoryKind(item)][1];
+  return '查看详情';
 }
 
 export function predictionAverage(summary) {

@@ -19,7 +19,14 @@ import { getStopTrustBadge } from '../../src/lib/trust.js';
 import { stopCategory } from '../../src/components/visual/theme.js';
 import { buildXiaohongshuNote } from '../../src/lib/reviewNote.js';
 import { productCards } from '../../src/lib/seedProducts.js';
-import { productsForRoutebook, productsForStop } from '../../src/lib/products.js';
+import {
+  exactProductForStop,
+  isTicketProduct,
+  isTongchengProduct,
+  productsForPoiDetail,
+  productsForRoutebook,
+  productsForStop
+} from '../../src/lib/products.js';
 import { normalizeProductConfig } from '../../server/content/cms.mjs';
 
 test('extractPlaceCandidates filters Nanjing dishes, deduplicates 夫子庙, and recognizes 中山陵', () => {
@@ -190,6 +197,7 @@ test('parseAdjustIntent treats 晚点出发 as free L1 shift_day_start and build
   const intent = parseAdjustIntent('晚点出发', { days: ['Day 1', 'Day 2'], stopNames: ['南京博物院'], activeDay: 'Day 1' });
   assert.equal(intent?.kind, 'shift_day_start');
   assert.equal(intent?.level, 'L1');
+  assert.equal(intent?.params.day, 'Day 1');
 
   const diff = buildProposalDiff(
     [
@@ -234,10 +242,40 @@ test('buildXiaohongshuNote normalizes bare numeric queue and cost units across g
 
 test('all 4 trusted cities resolve Tongcheng Travel (ly.com) product cards at route bottom and POI detail drawer', () => {
   const normalized = normalizeProductConfig({ products: productCards }).products;
-  assert.ok(normalized.length >= 12);
+  const ids = [
+    'product-rtn6x7',
+    'product-xth7et',
+    'product-s7o7i6',
+    'product-inj3ap',
+    'product-ewdrdn',
+    'product-6xqfjp',
+    'product-vcsmj6',
+    'product-mjbu77',
+    'product-3i1dlv',
+    'product-r6fjb',
+    'product-kky8xd',
+    'product-enr6l0',
+    'product-xiiu2t',
+    'product-5x7mxv',
+    'product-zfgw7g'
+  ];
+  assert.deepEqual(
+    productCards.map((item) => item.id),
+    ids
+  );
+  assert.deepEqual(
+    normalized.map((item) => item.id),
+    ids
+  );
+  assert.equal(normalized[11].isFreeReservation, true);
   for (const item of normalized) {
     assert.match(item.url, /^https:\/\/(?:www|m)\.ly\.com\//, `expected ly.com URL, got ${item.url}`);
     assert.match(item.provider, /同程旅行/);
+    assert.equal(isTongchengProduct(item), true);
+    assert.equal(item.price, '价格与余量以落地页为准');
+    assert.equal(item.linkType, 'deep-link');
+    assert.equal(item.deepLinkStatus, 'ready');
+    assert.ok(['city', 'area', 'poi'].includes(item.matchScope));
   }
 
   for (const route of curatedRoutes) {
@@ -246,35 +284,64 @@ test('all 4 trusted cities resolve Tongcheng Travel (ly.com) product cards at ro
     assert.ok(bottomCards.length >= 2, `expected >=2 Tongcheng cards for ${rb.city}, got ${bottomCards.length}`);
   }
 
-  // Keyword matching preserved through server normalizeProductConfig for POI drawer (相关门票与商品)
-  assert.ok(
-    productsForStop(
-      normalized.filter((p) => p.city === '杭州'),
-      '柳浪闻莺'
-    ).length >= 1
-  );
-  assert.ok(
-    productsForStop(
-      normalized.filter((p) => p.city === '上海'),
-      '武康路'
-    ).length >= 1
-  );
-  assert.ok(
-    productsForStop(
-      normalized.filter((p) => p.city === '苏州'),
-      '拙政园'
-    ).length >= 1
-  );
-  assert.ok(
-    productsForStop(
-      normalized.filter((p) => p.city === '南京'),
-      '南京博物院'
-    ).length >= 1
-  );
-  assert.ok(
-    productsForStop(
-      normalized.filter((p) => p.city === '南京'),
-      '老门东'
-    ).length >= 1
-  );
+  for (const [name, index] of [
+    ['雷峰塔景区', 0],
+    ['十六铺码头', 3],
+    ['东方明珠塔', 4],
+    ['拙政园', 7],
+    ['七里山塘', 8],
+    ['寒山寺', 9],
+    ['南博', 11],
+    ['内秦淮游船', 12],
+    ['南京总统府', 13]
+  ]) {
+    const city = normalized[index].city;
+    const stop = { id: 's1', name, day: 'Day 1' };
+    assert.equal(productsForStop(normalized, name)[0].id, ids[index]);
+    assert.equal(exactProductForStop(normalized, stop, city)?.id, ids[index]);
+    const [card] = productsForPoiDetail(normalized, stop, city);
+    assert.equal(card.id, ids[index]);
+    assert.equal(card.matchLevel, 'route-poi');
+    assert.equal(card.matchReason, '对应当前景点');
+    const [first] = productsForRoutebook(normalized, { city, stops: [stop] });
+    assert.equal(first.id, ids[index]);
+    assert.equal(first.matchedStopName, name);
+    assert.equal(first.matchedStopId, 's1');
+    assert.equal(first.matchedDay, 'Day 1');
+    assert.equal(first.matchReason, `对应第 1 天 · ${name}`);
+  }
+  for (const [city, name, area, index] of /** @type {const} */ ([
+    ['杭州', '法喜寺', '西湖西南', 1],
+    ['上海', '武康路', '徐汇', 5],
+    ['苏州', '苏州博物馆', '姑苏', 10],
+    ['南京', '老门东', '秦淮老城南', 14]
+  ])) {
+    const [nearby] = productsForPoiDetail(normalized, { name, area }, city);
+    assert.equal(nearby.id, ids[index]);
+    assert.equal(nearby.matchLevel, 'area');
+    assert.equal(nearby.matchReason, `${area}周边`);
+  }
+});
+
+test('unrelated sights and transit hubs never bring in other attractions’ tickets', () => {
+  const cards = normalizeProductConfig({ products: productCards }).products;
+  for (const [city, name, area] of [
+    ['苏州', '苏州博物馆', '拙政园'],
+    ['苏州', '平江路', '山塘街'],
+    ['苏州', '枫桥', '寒山寺'],
+    ['南京', '鸡鸣寺', '总统府'],
+    ['南京', '玄武湖', '南京总统府'],
+    ['南京', '老门东', '秦淮河'],
+    ['杭州', '法喜寺', '雷峰塔'],
+    ['杭州', '柳浪闻莺', '西湖东南'],
+    ['上海', '陆家嘴', '东方明珠']
+  ]) {
+    const stop = { name, area };
+    assert.equal(exactProductForStop(cards, stop, city), null, name);
+    assert.ok(!productsForPoiDetail(cards, stop, city).some(isTicketProduct), name);
+    assert.ok(!productsForRoutebook(cards, { city, stops: [stop] }).some(isTicketProduct), name);
+  }
+  for (const name of ['杭州东站', '萧山机场', '码头']) {
+    assert.deepEqual(productsForRoutebook(cards, { city: '杭州', stops: [{ name }] }), []);
+  }
 });

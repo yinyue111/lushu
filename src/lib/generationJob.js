@@ -131,9 +131,10 @@ export function formatDuration(ms) {
  * 「通常需要…」 with a separate 「预计还需 1 分钟」 on the same screen.
  * @returns {{ typical: string, remaining: string }}
  */
-export function generationEtaText(job, elapsedMs) {
+export function generationEtaText(job, elapsedMs, fallbackMode = '') {
   const estimate = job?.estimate ?? {};
-  const mode = job?.mode === 'fast' ? 'fast' : 'deep';
+  const resolvedMode = job?.mode || fallbackMode;
+  const mode = resolvedMode === 'deep' ? 'deep' : 'fast';
   const fallbackRange = mode === 'fast' ? '20–45 秒' : '2–3 分钟';
   const range = String(estimate.typicalRange || fallbackRange).trim() || fallbackRange;
   const p50 = Number(estimate.p50Ms) || 0;

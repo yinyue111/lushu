@@ -15,6 +15,7 @@ export default function TrustExplanation({ routebook }) {
   const parts = [
     ['来自你的攻略', origins['user-guide']],
     ['来自导入来源', origins['imported-source']],
+    ['编辑部选的点', origins.editorial],
     ['手动添加', origins['user-added']],
     ['AI 补充', origins.model],
     ['来源未记录', origins.unknown]

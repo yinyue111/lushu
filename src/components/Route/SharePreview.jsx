@@ -17,9 +17,19 @@ import { TrustChip } from '../cards/TrustChip';
 import { CITY_SCENE, cityCover, dayTheme, smallImage } from '../visual/theme';
 import { SceneBadge, SceneImage } from '../visual/SceneImage';
 
+function resolveFriendUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  try {
+    const url = new URL(value.trim(), window.location.origin);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 /** @param {Record<string, any>} props */
 export default function SharePreview({ routebook, onClose, onShared, onConflictDraftSaved }) {
-  // 只有精选目录里的原始 id 才允许派生 /share/publicId（服务端该路径有效已验证）；
+  // 只有精选目录里的原始 id 才允许派生 /share/publicId。
   // 用户复制精选生成的个人草稿（provider 仍为 curation）不派生，避免复制到无效链接。
   const isCuratedCatalogRoute = curatedRoutes.some((route) => route.id === (routebook.publicId || routebook.id));
   const isCuratedRoute = routebook.provider?.name === 'curation' || isCuratedCatalogRoute;
@@ -46,18 +56,17 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
   // The server attaches the authoritative policy on owner reads; freshly generated or
   // local-only routebooks fall back to the default (imported => not publicly listed).
   const publication = routebook.publication ?? localPublication(routebook);
-  const [friendState, setFriendState] = useState({ loading: false, url: '' });
+  const [friendState, setFriendState] = useState({ loading: false, url: null });
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
   const [posterState, setPosterState] = useState(
-    /** @type {{ loading: boolean, dataUrl: string, blob: Blob | null, includeFriendQr: boolean, hasQr: boolean }} */ ({
+    /** @type {{ loading: boolean, dataUrl: string, blob: Blob | null, includeFriendQr: boolean }} */ ({
       loading: false,
       dataUrl: '',
       blob: null,
-      includeFriendQr: false,
-      hasQr: false
+      includeFriendQr: false
     })
   );
-  const friendUrl = friendState.url || (routebook.friendShareUrl ? new URL(routebook.friendShareUrl, window.location.origin).toString() : '');
+  const friendUrl = friendState.url ?? resolveFriendUrl(routebook.friendShareUrl);
   const pendingPriceCount = (routebook.stops ?? []).filter((stop) => costDisplay(stop).pending).length;
   const publicBlocked = publication.publicAllowed === false && !shareUrl;
 
@@ -83,18 +92,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
     setFriendState((prev) => ({ ...prev, loading: true }));
     setShareState((prev) => ({ ...prev, message: '' }));
     try {
-      const profile = getProfile();
-      const target = await saveForSharing(profile);
-      const routeId = target.publicId || target.id;
-      const expectedVersion = currentRoutebookVersion(target);
-      const data = await createFriendLink(routeId, {
-        ...profileRoutebookFields(profile),
-        editToken: target.editToken || routebook.editToken,
-        ...(expectedVersion != null ? { expectedVersion } : {})
-      });
-      const url = new URL(data.friendShareUrl, window.location.origin).toString();
-      onShared?.(data.routebook);
-      setFriendState({ loading: false, url });
+      const url = await ensureFriendUrl();
       await copyText(url, '已生成并复制朋友链接：只有拿到链接的人能打开', '已生成朋友链接；浏览器未允许自动复制，请手动复制上方链接');
     } catch (error) {
       setFriendState((prev) => ({ ...prev, loading: false }));
@@ -121,6 +119,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       });
       onShared?.(data.routebook);
       setFriendState({ loading: false, url: '' });
+      setPosterState((prev) => (prev.includeFriendQr ? { ...prev, includeFriendQr: false, dataUrl: '', blob: null } : prev));
       setShareState((prev) => ({ ...prev, message: '朋友链接已停用，之前发出去的链接打不开了' }));
     } catch (error) {
       setFriendState((prev) => ({ ...prev, loading: false }));
@@ -249,7 +248,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
     }
   }
 
-  async function ensureFriendUrlForPoster() {
+  async function ensureFriendUrl() {
     if (friendUrl) return friendUrl;
     const profile = getProfile();
     const target = await saveForSharing(profile);
@@ -260,7 +259,8 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
       editToken: target.editToken || routebook.editToken,
       ...(expectedVersion != null ? { expectedVersion } : {})
     });
-    const url = new URL(data.friendShareUrl, window.location.origin).toString();
+    const url = resolveFriendUrl(data?.friendShareUrl);
+    if (!url) throw new Error('未收到有效的朋友链接，请重试。');
     onShared?.(data.routebook);
     setFriendState({ loading: false, url });
     return url;
@@ -270,22 +270,19 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
     setPosterState((prev) => ({ ...prev, loading: true }));
     setShareState((prev) => ({ ...prev, message: '' }));
     try {
-      let qrUrl = shareUrl || friendUrl;
-      if (!qrUrl && posterState.includeFriendQr && !isCuratedRoute) {
-        qrUrl = await ensureFriendUrlForPoster();
-      }
+      const includeFriendQr = !shareUrl && !isCuratedRoute && posterState.includeFriendQr;
+      const qrUrl = includeFriendQr ? await ensureFriendUrl() : shareUrl;
       const { renderRoutePosterPng } = await import('../../lib/routePoster.js');
       const result = await renderRoutePosterPng(routebook, { qrUrl });
       setPosterState((prev) => ({
         ...prev,
         loading: false,
         dataUrl: result.dataUrl,
-        blob: result.blob,
-        hasQr: Boolean(qrUrl)
+        blob: result.blob
       }));
       setShareState((prev) => ({
         ...prev,
-        message: qrUrl ? '已生成带扫码直达的高清路线长图' : '已生成私密路线长图（不含外传链接）'
+        message: includeFriendQr ? '长图含私密朋友链接，请只发给同行人。' : qrUrl ? '已生成带公开路书二维码的长图' : '已生成路线长图，不含分享链接。'
       }));
     } catch (error) {
       setPosterState((prev) => ({ ...prev, loading: false }));
@@ -298,14 +295,23 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
 
   return (
     <>
-      <Sheet title="分享路书" description="公开页只展示路线和核对状态，不转载原攻略。" onClose={onClose} wide>
+      <Sheet
+        title="分享路书"
+        description={
+          isCuratedRoute || shareUrl
+            ? '公开页只展示路线和核对状态，不转载原攻略。'
+            : '邀请朋友选地点、认领预约、一起记账。公开页只展示路线和核对状态，不转载原攻略。'
+        }
+        onClose={onClose}
+        wide
+      >
         {!isCuratedRoute && (
           <ShareVisibility
             routebook={routebook}
             publication={publication}
             shareUrl={shareUrl}
             friendUrl={friendUrl}
-            busy={friendState.loading || shareState.loading}
+            busy={friendState.loading || shareState.loading || posterState.loading}
             onCopyFriendLink={handleCreateFriendLink}
             onRevokeFriendLink={handleRevokeFriendLink}
             onClaimAuthorship={() => createShareLink({ claimOriginalAuthor: true })}
@@ -425,9 +431,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
             <div>
               <strong className="block text-sm font-extrabold text-ink">一屏路线长图</strong>
               <span className="text-xs text-muted">
-                {shareUrl || friendUrl
-                  ? '紧凑时间轴 + 行前重点 + 扫码直达，适合直接发微信群或朋友圈。'
-                  : '当前路书仅自己可见：默认不印链接，勾下方开关可附上朋友扫码二维码。'}
+                {shareUrl ? '长图包含路线、行前重点和公开路书二维码。' : '长图默认只展示路线和行前重点，不附朋友链接。'}
               </span>
             </div>
             <Button variant="dark" size="sm" onClick={handleGeneratePoster} disabled={posterState.loading || friendState.loading}>
@@ -435,15 +439,20 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
               {posterState.loading ? '正在绘制…' : posterState.dataUrl ? '重新生成长图' : '生成路线长图'}
             </Button>
           </div>
-          {!shareUrl && !friendUrl && !isCuratedRoute && (
+          {!shareUrl && !isCuratedRoute && (
             <label className="mt-2.5 flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-ink-2">
               <input
                 type="checkbox"
                 className="size-4 accent-ink"
                 checked={posterState.includeFriendQr}
-                onChange={(e) => setPosterState((prev) => ({ ...prev, includeFriendQr: e.target.checked, dataUrl: '' }))}
+                disabled={posterState.loading || friendState.loading}
+                onChange={(e) => {
+                  const includeFriendQr = e.target.checked;
+                  setPosterState((prev) => ({ ...prev, includeFriendQr, dataUrl: '', blob: null }));
+                  setShareState((prev) => ({ ...prev, message: '' }));
+                }}
               />
-              在长图附上朋友扫码直达二维码（同时开启私密朋友链接）
+              附上私密朋友二维码{!friendUrl && '（生成长图时开启朋友链接）'}，拿到图片的人都能扫码加入
             </label>
           )}
           {posterState.dataUrl && (
@@ -482,6 +491,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
         </div>
 
         <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-4 border-t border-line bg-white/95 px-6 py-3 backdrop-blur max-md:-mx-5 max-md:-mb-5 max-md:px-5">
+          {!isCuratedRoute && !shareUrl && <p className="mb-2 text-sm font-bold text-ink">邀请朋友一起改（免注册）</p>}
           <div className="flex flex-wrap gap-2">
             {/* V-U19: most people just want to send it to a friend; 申请公开 is the secondary path. */}
             {shareUrl ? (
@@ -489,7 +499,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
                 <Link2 /> 复制分享链接
               </Button>
             ) : (
-              <Button variant="primary" onClick={handleCreateFriendLink} disabled={friendState.loading}>
+              <Button variant="primary" onClick={handleCreateFriendLink} disabled={friendState.loading || posterState.loading}>
                 <Link2 /> {friendState.loading ? '生成中…' : friendUrl ? '复制朋友链接' : '生成朋友链接'}
               </Button>
             )}
@@ -511,7 +521,7 @@ export default function SharePreview({ routebook, onClose, onShared, onConflictD
               className="max-md:w-11 max-md:px-0"
               aria-label="系统分享"
               disabled={!shareUrl && !friendUrl}
-              title={shareUrl || friendUrl ? undefined : '发布或生成朋友链接后才能系统分享，不会分享私有链接'}
+              title={shareUrl ? '分享公开路书' : friendUrl ? '分享私密朋友链接，请只发给同行人' : '发布或生成朋友链接后才能系统分享'}
               onClick={() => {
                 const target = shareUrl || friendUrl;
                 if (!target) return;

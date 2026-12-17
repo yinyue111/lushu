@@ -1,10 +1,11 @@
 import { costDisplay } from '../../lib/cost';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, Clock, Wallet, Users, AlertTriangle, ShieldCheck, ExternalLink, Ticket, Flag, FileSearch } from 'lucide-react';
 import { createPoiCorrection, getPoiKnowledge } from '../../lib/api';
-import { recordProductClick, recordProductExposure } from '../../lib/productTelemetry';
+import { canonicalTelemetryRouteId, recordProductClick, recordProductExposure } from '../../lib/productTelemetry';
+import { useVisibleOnce } from '../../lib/useVisibleOnce';
 import { getProfile } from '../../lib/profile';
-import { productsForStop, useProductCards } from '../../lib/products';
+import { productsForPoiDetail, useProductCards } from '../../lib/products';
 import { clickStorageKey, safeWriteJsonStorage } from '../../lib/storage';
 import { amapNameSearchUrl, coordinateReviewLabel, isNavigableCoordinate } from '../../lib/coordinates';
 import { trustedCities } from '../../lib/content';
@@ -12,6 +13,7 @@ import { PUBLIC_TRUST_SAMPLE_THRESHOLD, evaluatePoiTrustSample } from '../../lib
 import { coordinateVerificationLevel } from '../../lib/trustSignals';
 import { Sheet } from '../ui/sheet';
 import { StopProvenanceDetail } from './StopProvenance';
+import { ProductCardButton } from './RoutePreflight';
 import { Button } from '../ui/button';
 import { Field, inputClass } from '../ui/field';
 import { cn } from '../ui/cn';
@@ -19,15 +21,29 @@ import { buildPoiRealFeedback } from './poiFeedbackModel';
 import { formatStayText } from '../../lib/routeMeta.js';
 
 /** @param {Record<string, any>} props */
-export default function PoiDetail({ stop, routebook, onClose }) {
+export default function PoiDetail({ stop, routebook, onClose, products = undefined, focusProducts = false, enrichedClaims = [] }) {
   const profile = useMemo(() => getProfile(), []);
   const [showCorrection, setShowCorrection] = useState(false);
   const correctionFormRef = useRef(/** @type {HTMLFormElement | null} */ (null));
   const [correction, setCorrection] = useState({ field: '开放时间', suggestedValue: '', reason: '' });
   const [message, setMessage] = useState('');
   const [knowledge, setKnowledge] = useState([]);
-  const exposureRef = useRef(new Set());
-  const productCards = useProductCards();
+  const productCards = useProductCards(products);
+  const didFocusProducts = useRef(false);
+  // Wait for the sheet portal and its focus guard, even when products arrive after opening.
+  const productsRef = useCallback(
+    (node) => {
+      if (!node || !focusProducts || didFocusProducts.current) return;
+      const frame = window.requestAnimationFrame(() => {
+        if (!node.isConnected || didFocusProducts.current) return;
+        didFocusProducts.current = true;
+        node.focus({ preventScroll: true });
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    },
+    [focusProducts]
+  );
   const stopName = stop?.name ?? '';
   const stopArea = stop?.area ?? '';
   const lat = Number(stop?.lat);
@@ -37,25 +53,13 @@ export default function PoiDetail({ stop, routebook, onClose }) {
   const positionLabel = !canNavigate ? coordinateReviewLabel(stop) : stopArea || (coordLevel === 'verified' ? '已对准具体位置' : '大致位置可导航');
   const positionHint = !canNavigate ? '只知道大概范围，建议在地图按店名搜' : coordLevel === 'verified' ? '可直接打开地图导航' : '打开地图后请留意核对门牌';
 
-  const routeId = routebook?.publicId || routebook?.id || routebook?.title;
-  const routeTitle = routebook?.title;
   const routeCity = routebook?.city;
   const poiTrustState = buildPoiTrustState(stop, routeCity);
   const realFeedback = useMemo(() => buildPoiRealFeedback(stop), [stop]);
   const PoiTrustIcon = poiTrustState.tone === 'trial' ? AlertTriangle : ShieldCheck;
-  const creatorId = routebook?.creator?.id;
-  const relatedProducts = useMemo(() => {
-    const cityScoped = productCards.filter((item) => !item.city || item.city === routeCity);
-    const merged = [...productsForStop(cityScoped, stopName), ...productsForStop(cityScoped, stopArea)];
-    return merged
-      .filter(
-        (item, index) => merged.findIndex((next) => (next.id || `${next.provider}-${next.title}`) === (item.id || `${item.provider}-${item.title}`)) === index
-      )
-      .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0))
-      .slice(0, 2);
-  }, [productCards, routeCity, stopArea, stopName]);
+  const relatedProducts = useMemo(() => productsForPoiDetail(productCards, stop, routeCity, 2), [productCards, stop, routeCity]);
   const evidence = useMemo(() => buildEvidence(stop, routebook), [stop, routebook]);
-  const approvedKnowledge = [...(stop.approvedCorrections ?? []), ...knowledge]
+  const approvedKnowledge = [...(stop?.approvedCorrections ?? []), ...knowledge]
     .filter((item, index, list) => list.findIndex((next) => (next.correctionId || next.id) === (item.correctionId || item.id)) === index)
     .slice(0, 5);
 
@@ -70,38 +74,15 @@ export default function PoiDetail({ stop, routebook, onClose }) {
     return () => controller.abort();
   }, [routebook?.city, stopName]);
 
-  useEffect(() => {
-    relatedProducts.forEach((item, index) => {
-      const productId = item.id || `${item.provider}-${item.title}`;
-      const key = `${routeId}:${stop?.id}:${productId}`;
-      if (exposureRef.current.has(key)) return;
-      exposureRef.current.add(key);
-      recordProductExposure({
-        profileId: profile.id,
-        surface: 'poi-detail',
-        itemType: 'product',
-        itemId: productId,
-        productId,
-        productTitle: item.title,
-        routeId,
-        routeTitle,
-        city: routeCity,
-        stopId: stop?.id,
-        stopName: stop?.name,
-        creatorId,
-        sourcePosition: `poi-product-${index + 1}`
-      }).catch(() => {});
-    });
-  }, [creatorId, profile.id, relatedProducts, routeCity, routeId, routeTitle, stop?.id, stop?.name]);
-
   if (!stop) return null;
 
   function handleProductClick(item) {
+    if (!item.url) return;
     const payload = {
       ...item,
       productId: item.id || `${item.provider}-${item.title}`,
       profileId: profile.id,
-      routeId: routebook?.publicId || routebook?.id,
+      routeId: canonicalTelemetryRouteId(routebook),
       routeTitle: routebook?.title,
       city: routebook?.city,
       stopId: stop.id,
@@ -117,7 +98,7 @@ export default function PoiDetail({ stop, routebook, onClose }) {
       setMessage('链接已打开，正在记录这次点击');
     }
     recordProductClick(payload).catch(() => {});
-    if (item.url) window.open(item.url, '_blank', 'noopener,noreferrer');
+    window.open(item.url, '_blank', 'noopener,noreferrer');
   }
 
   function openInMap() {
@@ -324,34 +305,29 @@ export default function PoiDetail({ stop, routebook, onClose }) {
             <span>{canNavigate ? '高德地图可直接导航' : '建议在地图按店名搜索'}</span>
           </div>
         </div>
-        <StopProvenanceDetail stop={stop} />
+        <StopProvenanceDetail stop={stop} enrichedClaims={enrichedClaims} />
       </Section>
 
       {relatedProducts.length > 0 && (
-        <Section title="相关门票与商品" icon={Ticket}>
-          <div className="grid gap-2">
+        <section id="poi-products" ref={productsRef} tabIndex={-1} aria-labelledby="poi-products-title" className="mt-5 outline-none">
+          <h3 id="poi-products-title" className="flex items-center gap-1.5 text-copy font-extrabold">
+            <Ticket className="size-4 text-muted" aria-hidden="true" /> 相关门票与商品
+          </h3>
+          <p className="mt-1 mb-3 text-meta text-muted">价格与余量以落地页为准</p>
+          <div className={cn('grid grid-cols-1 gap-3', relatedProducts.length > 1 && 'sm:grid-cols-2')}>
             {relatedProducts.map((item, index) => (
-              <button
+              <PoiProductCard
                 key={item.id || item.url || `${item.provider}-${item.title}-${index}`}
-                type="button"
-                className="flex items-center justify-between gap-3 rounded-tile border border-line bg-white p-3 text-left hover:border-line-strong hover:shadow-card"
+                item={item}
+                index={index}
+                profileId={profile.id}
+                routebook={routebook}
+                stop={stop}
                 onClick={() => handleProductClick(item)}
-              >
-                <span className="min-w-0">
-                  <strong className="block truncate text-sm font-bold">{item.title}</strong>
-                  <span className="text-xs text-muted">{[item.type, item.provider, item.price].filter(Boolean).join(' · ')}</span>
-                </span>
-                <Pill tone="sky">
-                  {item.deepLinkStatus === 'verified'
-                    ? '直达链接'
-                    : item.deepLinkStatus === 'ready' && /同程/.test(String(item.provider ?? ''))
-                      ? '同程预订'
-                      : '外部入口'}
-                </Pill>
-              </button>
+              />
             ))}
           </div>
-        </Section>
+        </section>
       )}
 
       {showCorrection && (
@@ -407,6 +383,30 @@ export default function PoiDetail({ stop, routebook, onClose }) {
       </div>
     </Sheet>
   );
+}
+
+/** @param {Record<string, any>} props */
+function PoiProductCard({ item, index, profileId, routebook, stop, onClick }) {
+  const ref = useVisibleOnce(() => {
+    if (!item.analyticsReady) return;
+    const productId = item.id || `${item.provider}-${item.title}`;
+    recordProductExposure({
+      profileId,
+      surface: 'poi-detail',
+      itemType: 'product',
+      itemId: productId,
+      productId,
+      productTitle: item.title,
+      routeId: canonicalTelemetryRouteId(routebook),
+      routeTitle: routebook?.title,
+      city: routebook?.city,
+      stopId: stop.id,
+      stopName: stop.name,
+      creatorId: routebook?.creator?.id,
+      sourcePosition: `poi-product-${index + 1}`
+    }).catch(() => {});
+  });
+  return <ProductCardButton ref={ref} item={item} onClick={onClick} />;
 }
 
 /** @param {Record<string, any>} props */

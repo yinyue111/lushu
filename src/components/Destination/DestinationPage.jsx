@@ -123,10 +123,10 @@ export default function DestinationPage({ city, onBack, onOpenBook, onNewBook, o
                 </div>
                 <div className="mt-6 flex flex-wrap gap-3">
                   <Button size="lg" variant="primary" onClick={generate}>
-                    <Sparkles /> 生成我的{city}路书
+                    <Sparkles /> 规划我的{city}行程
                   </Button>
                   <Button size="lg" variant="glass" onClick={() => onNewBook({ city, initialStep: 1, guide: '' })}>
-                    <Link2 /> 导入攻略链接
+                    <Link2 /> 导入攻略或截图
                   </Button>
                 </div>
               </>

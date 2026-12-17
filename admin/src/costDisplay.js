@@ -9,6 +9,14 @@ export const usd = (value) => {
   return `$${n.toFixed(2)}`;
 };
 
+export function formatUnitCost(amount, currency = 'USD') {
+  if (amount == null || !Number.isFinite(Number(amount))) return '—';
+  const n = Number(amount);
+  const symbol = currency === 'USD' ? '$' : currency === 'CNY' ? '¥' : `${currency} `;
+  if (n > 0 && n < 0.001) return `< ${symbol}0.001`;
+  return symbol + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+
 /**
  * Main number only 「估算 $X.XX」; unknown-price count is separate small text (A1).
  * @param {{ totalUsd?: number|null, lowerBound?: boolean, unknownCostCount?: number }} [cost]

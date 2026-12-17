@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildXiaohongshuNote, summarizeReviewJourney } from '../../src/lib/reviewNote.js';
+import { buildXiaohongshuNote, renderReviewPoster, renderReviewSlideCards, summarizeReviewJourney } from '../../src/lib/reviewNote.js';
 
 test('buildXiaohongshuNote generates guide and vibe travelogues from real check-ins without exclamation or banned terms', () => {
   const routebook = {
@@ -50,6 +50,7 @@ test('buildXiaohongshuNote generates guide and vibe travelogues from real check-
 
   const summary = summarizeReviewJourney(routebook, stops, latestByStop);
   assert.equal(summary.visitedCount, 2);
+  assert.equal(summary.isComplete, true);
   assert.equal(summary.totalCostText, '约 35 元');
   assert.deepEqual(summary.skippedNames, ['南宋御街']);
   assert.equal(summary.pitfalls.length, 1);
@@ -75,10 +76,14 @@ test('buildXiaohongshuNote provides a clean preview draft before check-ins exist
     { id: '1', day: 'Day 1', time: '09:30', name: '拙政园', cost: '80 元' },
     { id: '2', day: 'Day 1', time: '13:30', name: '平江路', cost: '免费' }
   ];
-  const note = buildXiaohongshuNote(routebook, stops, new Map(), 'guide');
-  assert.equal(note.fallbackPreview, true);
-  assert.match(note.fullText, /拙政园/);
-  assert.match(note.fullText, /#苏州一日游/);
+  for (const style of /** @type {const} */ (['guide', 'vibe'])) {
+    const note = buildXiaohongshuNote(routebook, stops, new Map(), style);
+    assert.equal(note.fallbackPreview, true);
+    assert.match(note.headline, /行程计划草稿/);
+    assert.match(note.fullText, /拙政园/);
+    assert.match(note.fullText, /#苏州一日游/);
+    assert.doesNotMatch(note.fullText, /走完|实测|亲测|80 元|免费|体验很舒服|顺路过来走走/);
+  }
 });
 
 test('buildXiaohongshuNote uses mid-trip wording when fewer than half of stops are checked in', () => {
@@ -99,4 +104,73 @@ test('buildXiaohongshuNote uses mid-trip wording when fewer than half of stops a
   assert.equal(vibe.isPartialProgress, true);
   assert.match(vibe.fullText, /正在走这趟南京路线/);
   assert.equal(/刚走完/.test(vibe.fullText), false);
+});
+
+test('two visits out of four remain partial and sum recorded decimal prices in cents', () => {
+  const stops = ['一', '二', '三', '四'].map((name) => ({ id: name, name, cost: '80 元' }));
+  const records = new Map([
+    ['一', { status: 'visited', cost: '12.50 元' }],
+    ['二', { status: 'visited', cost: '19.9 元' }],
+    ['三', { status: 'replaced', cost: '80 元' }]
+  ]);
+  const summary = summarizeReviewJourney({}, stops, records);
+  assert.equal(summary.visitedCount, 2);
+  assert.equal(summary.isPartialProgress, true);
+  assert.equal(summary.totalCostCents, 3240);
+  assert.equal(summary.totalCostText, '约 32.40 元');
+  for (const style of /** @type {const} */ (['guide', 'vibe'])) {
+    const note = buildXiaohongshuNote({}, stops, records, style);
+    assert.match(note.headline, /阶段记录（已打卡 2\/4 站）/);
+    assert.doesNotMatch(note.fullText, /走完|1250 元|199 元|80 元/);
+  }
+  const replaced = [{ ...stops[0], tripStatus: 'replaced' }];
+  assert.equal(summarizeReviewJourney({}, replaced, records).totalCostText, '约 12.50 元');
+  assert.equal(
+    summarizeReviewJourney(
+      {},
+      stops,
+      new Map([
+        ['一', { status: 'skipped' }],
+        ['二', { status: 'replaced' }]
+      ])
+    ).fallbackPreview,
+    true
+  );
+});
+
+test('poster and slide captions distinguish private home links, plans and partial records', async (t) => {
+  const labels = [];
+  const ctx = new Proxy(
+    {
+      fillText: (label) => labels.push(label),
+      measureText: (text) => ({ width: text.length * 10 }),
+      createLinearGradient: () => ({ addColorStop() {} })
+    },
+    { get: (target, key) => target[key] ?? (() => {}) }
+  );
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: () => ({ getContext: () => ctx, toDataURL: () => 'data:image/png,' })
+    }
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+  const stops = [
+    { id: '1', name: '甲馆', cost: '80 元' },
+    { id: '2', name: '乙馆' }
+  ];
+  for (const render of [renderReviewPoster, renderReviewSlideCards]) {
+    for (const visited of [false, true]) {
+      labels.length = 0;
+      const checkins = visited ? new Map([['1', { status: 'visited' }]]) : new Map();
+      await render({ city: '上海' }, stops, checkins, { shareUrl: 'https://example.com/', isFallbackHome: true });
+      assert.ok(labels.includes('扫码访问可信路书'));
+      assert.match(labels.join(' '), visited ? /阶段记录（已打卡 1\/2 站）/ : /行程计划草稿/);
+      assert.doesNotMatch(labels.join(' '), /同款|走完|亲测|实测|80 元|实记花费/);
+    }
+  }
 });

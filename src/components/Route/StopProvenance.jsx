@@ -2,6 +2,7 @@ import { BadgeCheck, NotebookPen, Link2, PenLine, Sparkles, CircleHelp, CheckCir
 import { STOP_ORIGINS, coordinateVerificationLevel, normalizeStopOrigin } from '../../lib/trustSignals';
 import { Chip } from '../ui/chip';
 import { cn } from '../ui/cn';
+import { isUsableClaim } from './routebookModel';
 
 const ORIGIN_UI = {
   'user-guide': { icon: NotebookPen, tone: 'ok' },
@@ -37,21 +38,24 @@ export function StopProvenanceChips({ stop, size = 'sm', className }) {
 
 /**
  * Full provenance explanation for the POI detail sheet.
- * @param {{ stop: any }} props
+ * @param {{ stop: any, enrichedClaims?: any[] }} props
  */
-export function StopProvenanceDetail({ stop }) {
+export function StopProvenanceDetail({ stop, enrichedClaims = [] }) {
   const origin = normalizeStopOrigin(stop?.provenance?.origin);
   const coordinate = coordinateVerificationLevel(stop);
   const facts = Math.max(0, Number(stop?.provenance?.verifiedFactCount) || 0);
+  const validEnriched = enrichedClaims.filter(isUsableClaim);
+  const factCount = Math.max(facts, validEnriched.length);
+  const reported = enrichedClaims.some((c) => c?.reported || c?.status === 'reported');
   const matched = String(stop?.provenance?.matchedText ?? '');
   const rows = [
     ['来源', `${STOP_ORIGINS[origin].label}${matched && origin !== 'model' ? `（匹配到“${matched}”）` : ''}。${STOP_ORIGINS[origin].detail}`],
-    ['POI 目录', stop?.provenance?.reviewedPoi ? '和平台已核对的地点对得上。' : '平台已核对的地点里没有它。'],
+    ['平台地点', stop?.provenance?.reviewedPoi ? '地点已对上。' : '暂未匹配到平台已核对的地点。'],
     [
       '坐标',
       coordinate === 'verified' ? '位置来自平台核对或地图精确定位。' : coordinate === 'approximate' ? '位置是估的，还没用地图精确定位。' : '没有可用坐标。'
     ],
-    ['已核对事实', facts ? `${facts} 条有证据且在有效期内。` : '还没有带证据、仍在有效期内的信息。']
+    ['已核对事实', factCount ? `${factCount} 条有来源的近期核对记录。` : '票价与开放时间暂无带来源的近期核对记录，出发前请留意确认。']
   ];
   return (
     <section aria-labelledby="stop-provenance-title" className="mt-4 rounded-tile bg-canvas p-4">
@@ -69,6 +73,7 @@ export function StopProvenanceDetail({ stop }) {
           </div>
         ))}
       </dl>
+      {reported && <p className="mt-2 text-meta font-semibold text-warn-ink">有 1 条以上信息已反馈有误，待重新确认。</p>}
     </section>
   );
 }

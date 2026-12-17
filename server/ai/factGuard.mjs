@@ -40,6 +40,10 @@ const normalize = (value) =>
 /** Words that make a "XX店" parenthetical a branch claim rather than a harmless note. */
 const BRANCH_HINT = /店/;
 
+function escapePattern(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /** The clause (between Chinese/ASCII sentence or comma breaks) that contains [start, end). */
 function clauseAround(text, start, end) {
   const breaks = /[，,。；;！!？?\n]/;
@@ -93,7 +97,10 @@ export function isSupported(claim, evidence) {
   if (!keys.length) return true;
   if (claim.kind === 'price') {
     // A bare number is not enough (coordinates and dates are full of digits): it must be a price there too.
-    return keys.every((key) => evidence.includes(`¥${key}`) || evidence.includes(`${key}元`) || evidence.includes(`${key}块`));
+    return keys.every((key) => {
+      const price = escapePattern(key);
+      return new RegExp(`(?<![\\d.])(?:¥${price}(?![\\d.])|${price}(?:元|块))`).test(evidence);
+    });
   }
   if (claim.kind === 'hours') {
     const hours = evidence.replace(/(^|\D)0(\d:\d\d)/g, '$1$2');
@@ -135,25 +142,73 @@ function expandIsoDatesForEvidence(raw) {
   return extras.join(' ');
 }
 
+function importedTexts(importedSources) {
+  return (Array.isArray(importedSources) ? importedSources : []).map((source) =>
+    [source?.title, source?.text, source?.excerpt, source?.content, source?.summary].filter(Boolean).join(' ')
+  );
+}
+
 /** All text the model was allowed to rely on. */
 export function buildEvidence({ guide = '', importedSources = [], constraints = {}, poiCandidates = [], city = '' } = {}) {
-  const imported = (Array.isArray(importedSources) ? importedSources : [])
-    .map((source) => [source?.title, source?.text, source?.excerpt, source?.content, source?.summary].filter(Boolean).join(' '))
-    .join(' ');
+  const imported = importedTexts(importedSources).join(' ');
   const constraintsJson = JSON.stringify(constraints ?? {});
   const dateExtras = expandIsoDatesForEvidence(`${guide} ${imported} ${constraintsJson}`);
   return normalize([guide, imported, constraintsJson, dateExtras, (poiCandidates ?? []).join(' '), city].join(' '));
+}
+
+// 先按站名划分价格证据，只有没有指向任何站点的短句才能共用。
+function indexPriceEvidence(stops, { guide = '', importedSources = [], city = '', poiCandidates = [] } = {}) {
+  const aliases = new Map();
+  const cityName = normalize(city);
+  for (const stop of stops) {
+    const name = normalize(stop.name);
+    const base = name.replace(/\([^)]*\)/g, '').replace(/景区$/, '');
+    const short = cityName && base.startsWith(cityName) ? base.slice(cityName.length) : base;
+    for (const alias of [name, base, short]) {
+      if (!alias || (alias !== name && (alias.length < 2 || /^(?:博物馆|博物院|美术馆|景区)$/.test(alias)))) continue;
+      if (!aliases.has(alias)) aliases.set(alias, new Set());
+      aliases.get(alias).add(name);
+    }
+  }
+  const names = [...aliases.keys()].sort((a, b) => b.length - a.length);
+  const pattern = names.length ? new RegExp(names.map(escapePattern).join('|'), 'g') : null;
+  const shared = [];
+  const byName = new Map();
+  const clauses = [guide, ...importedTexts(importedSources), ...(poiCandidates ?? [])].join('\n').split(/[，,。；;！!？?\n]+/);
+  for (const raw of clauses) {
+    const clause = normalize(raw);
+    if (!/免费|¥|元|块/.test(clause)) continue;
+    const mentions = pattern ? [...clause.matchAll(pattern)] : [];
+    if (!mentions.length) {
+      // 攻略还可能写了未排进行程的其他场馆。仅有「门票 80 元」等无主短句可共用。
+      const otherPlace = /[\p{L}\d](?:馆|院|寺|庙|塔|园|府|陵|宫|楼|景区|古镇|广场|街|湖|山|店)/u.test(clause.replace(/入园|入馆|进园|进馆/g, ''));
+      if (!otherPlace) shared.push(clause);
+      continue;
+    }
+    mentions.forEach((match, index) => {
+      const owners = aliases.get(match[0]);
+      if (owners.size !== 1) return;
+      const [name] = owners;
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push(clause.slice(index ? match.index : 0, mentions[index + 1]?.index));
+    });
+  }
+  return { shared, byName };
+}
+
+function stopEvidence(stop, { shared, byName }) {
+  return [...(byName.get(normalize(stop.name)) ?? []), ...shared].join('；');
 }
 
 /**
  * Rewrites unsupported claims in one text field.
  * @param {string} text
  * @param {string} evidence
- * @param {{ field: string, stopName?: boolean, events: any[] }} context
+ * @param {{ field: string, stopName?: boolean, events: any[], priceEvidence?: string }} context
  */
-export function guardText(text, evidence, { field, stopName = false, events }) {
+export function guardText(text, evidence, { field, stopName = false, events, priceEvidence = evidence }) {
   if (typeof text !== 'string' || !text) return text;
-  const claims = extractClaims(text).filter((claim) => !isSupported(claim, evidence));
+  const claims = extractClaims(text).filter((claim) => !isSupported(claim, claim.kind === 'price' ? priceEvidence : evidence));
   if (!claims.length) return text;
   let out = '';
   let cursor = 0;
@@ -187,12 +242,21 @@ export function guardText(text, evidence, { field, stopName = false, events }) {
  */
 export function guardRoutebookFacts(routebook, source) {
   const evidence = buildEvidence(source);
+  const prices = indexPriceEvidence(routebook.stops ?? [], source);
   const events = [];
   const guard = (value, field, options = {}) => guardText(value, evidence, { field, events, ...options });
   const stops = (routebook.stops ?? []).map((stop, index) => {
+    const priceEvidence = stopEvidence(stop, prices);
+    const guardStop = (value, field) => guard(value, `stops[${index}].${field}`, { priceEvidence });
     const before = events.length;
     const name = guard(stop.name, `stops[${index}].name`, { stopName: true }) || stop.name;
-    const cost = guard(stop.cost, `stops[${index}].cost`);
+    const cost = guardStop(stop.cost, 'cost');
+    const freeClaim = /免费/.test(cost) || stop.costInfo?.free === true;
+    const freeSupported = priceEvidence.includes('免费');
+    const barePrice = /^(?:门票|票价|人均|约)?(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?)$/.exec(normalize(cost));
+    if ((freeClaim && !freeSupported && evidence.includes('免费')) || (barePrice && !isSupported({ kind: 'price', text: barePrice[1] }, priceEvidence))) {
+      events.push({ field: `stops[${index}].cost`, kind: 'price', claim: cost, action: 'rewritten' });
+    }
     const priceRemoved = events.slice(before).some((event) => event.kind === 'price' && event.field.endsWith('.cost'));
     const next = {
       ...stop,
@@ -205,24 +269,24 @@ export function guardRoutebookFacts(routebook, source) {
             }
           }
         : {}),
-      verify: guard(stop.verify, `stops[${index}].verify`),
-      risk: guard(stop.risk, `stops[${index}].risk`),
+      verify: guardStop(stop.verify, 'verify'),
+      risk: guardStop(stop.risk, 'risk'),
       cost: priceRemoved ? '价格待确认' : cost
     };
     if (priceRemoved && stop.costInfo && typeof stop.costInfo === 'object') {
-      next.costInfo = { ...stop.costInfo, amount: null, min: null, max: null, known: false, text: '价格待确认' };
+      next.costInfo = { ...stop.costInfo, amount: null, min: null, max: null, free: false, items: [], known: false, basis: 'model', text: '价格待确认' };
     } else if (stop.costInfo?.text) {
-      next.costInfo = { ...stop.costInfo, text: guard(stop.costInfo.text, `stops[${index}].costInfo.text`) };
+      next.costInfo = { ...stop.costInfo, text: guardStop(stop.costInfo.text, 'costInfo.text') };
     }
     // v3: 记下价格的依据。攻略里写了的（数字已经过守卫，「免费」要在攻略里出现）算 guide；
-    // 其余是模型凭记忆写的（如「免费」），要交给核对核对，没核对前界面显示「价格待确认」。
+    // 其余是模型凭记忆写的（如「免费」），没核对前界面显示「价格待确认」。
     if (!priceRemoved && next.costInfo && typeof next.costInfo === 'object') {
       const costText = String(next.cost ?? '');
-      const freeClaim = /免费/.test(costText) || next.costInfo.free === true;
-      const basis = freeClaim ? (evidence.includes('免费') ? 'guide' : 'model') : /\d/.test(costText) ? 'guide' : next.costInfo.basis;
+      const priced = barePrice || extractClaims(costText).some((claim) => claim.kind === 'price');
+      const basis = freeClaim ? (freeSupported ? 'guide' : 'model') : priced ? 'guide' : next.costInfo.basis;
       if (basis) next.costInfo = { ...next.costInfo, basis };
     }
-    if (stop.costInfo?.note) next.costInfo = { ...next.costInfo, note: guard(stop.costInfo.note, `stops[${index}].costInfo.note`) };
+    if (stop.costInfo?.note) next.costInfo = { ...next.costInfo, note: guardStop(stop.costInfo.note, 'costInfo.note') };
     return next;
   });
   const aiNotes = (routebook.aiNotes ?? []).map((note, index) =>

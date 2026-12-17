@@ -24,6 +24,7 @@ import { cleanShareCommandForEditor, hasShareCommandWrapper } from '../../lib/sh
 import { dayOptionsForMonth, isPastTripDate, parseYmd, resolveTripDate } from '../../lib/tripDate.js';
 import { quickTripDatePresets } from '../../lib/preTripAdvisor.js';
 import { TAP_TARGET } from '../ui/tap-target.js';
+import { GuideExamples } from '../HomePage';
 
 const TONES = {
   sky: 'bg-sky-soft text-sky-ink',
@@ -183,6 +184,7 @@ export function StepGuide(props) {
     urlsPendingImport,
     failedImportUrls,
     importState,
+    importNotice,
     hasUrls,
     handleImportLinks,
     candidatePlaces,
@@ -198,7 +200,7 @@ export function StepGuide(props) {
   const hasWrapperNoise = hasShareCommandWrapper(guide);
   return (
     <section>
-      <StepTitle title="把攻略和收藏丢进来" sub="直接粘贴小红书 / 抖音分享口令、公开链接、正文摘要或地点，也可上传笔记截图。" />
+      <StepTitle title="把攻略和收藏丢进来" sub={`准备去${city}？粘贴小红书、抖音分享口令、公开链接、攻略正文或地点，也可上传笔记截图。`} />
       <label className="sr-only" htmlFor="builder-guide">
         攻略链接、正文摘要或收藏地点
       </label>
@@ -223,6 +225,7 @@ export function StepGuide(props) {
           setGuide(`${before}${separatorBefore}${cleaned}${separatorAfter}${after}`);
         }}
       />
+      <GuideExamples guide={guide} onChange={setGuide} disabled={importState.loading || ocrState.loading} />
       {(hasWrapperNoise || guide.trim()) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {hasWrapperNoise && (
@@ -283,14 +286,16 @@ export function StepGuide(props) {
           </span>
           <span>
             <strong className="block text-copy font-extrabold">上传攻略截图（选填）</strong>
-            <span className="text-xs text-muted">自动识别图里的地点、价格和时间；上方文本框也可直接粘贴公开链接自动读取</span>
+            <span id="builder-screenshot-formats" className="block text-xs text-muted">
+              JPG/PNG/WebP，最多 4 张，单张 ≤ 2 MB
+            </span>
           </span>
           <input
             id="builder-screenshots"
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             multiple
-            aria-describedby="builder-upload-privacy"
+            aria-describedby="builder-screenshot-formats builder-upload-privacy"
             onChange={handleScreenshotFiles}
             className="sr-only"
           />
@@ -326,6 +331,11 @@ export function StepGuide(props) {
       {importState.error && (
         <Notice role="alert" className="mt-3">
           {importState.error}
+        </Notice>
+      )}
+      {importNotice && (
+        <Notice tone="sky" className="mt-3">
+          {importNotice}
         </Notice>
       )}
       {importState.sources.length > 0 && (
@@ -567,7 +577,17 @@ function ToggleChips({ legend, icon: Icon, options, isActive, onToggle }) {
 }
 
 /** @param {Record<string, any>} props */
-export function StepPrefs({ city = '', constraints, setConstraints, toggleTheme, options, mode = 'fast', setMode = () => {}, generation = null }) {
+export function StepPrefs({
+  city = '',
+  constraints,
+  candidateMustGo = '',
+  setConstraints,
+  toggleTheme,
+  options,
+  mode = 'fast',
+  setMode = () => {},
+  generation = null
+}) {
   const pick = (key) => ({ isActive: (v) => constraints[key] === v, onToggle: (v) => setConstraints((p) => ({ ...p, [key]: v })) });
   const hubs = transitHubsForCity(city);
   const windowSummary = formatTransitWindowSummary(constraints);
@@ -746,7 +766,7 @@ export function StepPrefs({ city = '', constraints, setConstraints, toggleTheme,
         <ToggleChips legend="主题（可多选）" options={options.themes} isActive={(v) => constraints.theme.includes(v)} onToggle={toggleTheme} />
       </div>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <Field label="必去地点">
+        <Field label="必去地点" hint={candidateMustGo ? `上一步已选${candidateMustGo}，这里可以补充其他地点。` : undefined}>
           <input
             id="builder-must-go"
             className={inputClass}

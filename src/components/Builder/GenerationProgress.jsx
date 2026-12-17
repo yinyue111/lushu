@@ -22,7 +22,7 @@ export function GenerationProgress({
   duration,
   travelDate = '',
   candidatePlaces = [],
-  mode = '',
+  mode = 'fast',
   cancelling,
   cancelError,
   onCancel,
@@ -43,7 +43,7 @@ export function GenerationProgress({
     const stage = job?.stages?.find((item) => item.key === key) ?? { key, status: 'pending' };
     return { ...stage, label: GENERATION_STAGE_LABELS[key] };
   });
-  const eta = generationEtaText(job, elapsedMs);
+  const eta = generationEtaText(job, elapsedMs, mode);
   const completedCount = stages.filter((stage) => stage.status === 'completed').length;
   const headingRef = useRef(null);
 
@@ -54,7 +54,10 @@ export function GenerationProgress({
   }, [outcome]);
 
   const failedStage = job?.error?.stage || job?.stage || '';
-  const postModelTimeout = outcome === 'failed' && ['geocode', 'route', 'save'].includes(failedStage);
+  const postModelTimeout =
+    outcome === 'failed' &&
+    ['geocode', 'route', 'save'].includes(failedStage) &&
+    (['MODEL_TIMEOUT', 'MODEL_STALLED', 'TIMEOUT'].includes(failure?.code) || /超时/.test(failure?.detail || ''));
   const title =
     outcome === 'succeeded'
       ? '路书生成完成'
@@ -118,7 +121,7 @@ export function GenerationProgress({
           <p className="font-bold text-ink">正在替你同步核对：</p>
           <p className="mt-1 leading-relaxed text-muted">
             {selectedPlaceNames.length > 0 && `重点排入「${selectedPlaceNames.join('、')}」 · `}
-            {travelDate ? `按 ${travelDate} 检查闭馆与预约放票 · ` : '提取开放时间与预约提醒 · '}
+            {travelDate ? `按 ${travelDate} 核对闭馆提醒与预约要求 · ` : '提取开放时间与预约提醒 · '}
             测算相邻片区顺路车程
           </p>
         </div>
@@ -289,7 +292,7 @@ function stageDetail(stage) {
   if (stage.status === 'cancelled') return '已停止';
   if (stage.status === 'completed' && stage.key === 'model') {
     const detail = String(stage.detail || '');
-    return /返回\s*\d+\s*个站点/.test(detail) ? detail : '';
+    return detail.match(/返回\s*\d+\s*个站点/)?.[0] || '';
   }
   return stage.status === 'completed' ? stage.detail : '';
 }

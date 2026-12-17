@@ -1,7 +1,7 @@
 import { trackRouteOpen } from '../../lib/betaTelemetry.js';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Copy, CloudUpload, List, Map as MapIcon, Navigation } from 'lucide-react';
-import { recordProductExposure } from '../../lib/productTelemetry';
+import { ArrowLeft, Copy, CloudUpload, List, Map as MapIcon, Navigation, RefreshCw } from 'lucide-react';
+import { canonicalTelemetryRouteId, recordProductExposure } from '../../lib/productTelemetry';
 import { amapNameSearchUrl, isNavigableCoordinate } from '../../lib/coordinates';
 import EnrichmentStatus from './EnrichmentStatus';
 import { PreTripConciergeCard, useConfirmAcks } from './ConfirmChecklist';
@@ -25,7 +25,7 @@ import DayStrip from './DayStrip';
 import StopList, { MiniStopCard } from './StopList';
 import { EditToolbar, RoutePreflight, RouteProducts } from './RoutePreflight';
 import TrustExplanation from './TrustExplanation';
-import { adoptNewerServerVersionScalars, buildRouteTrustState, canEditRoutebook, createDraftStop, stopKey } from './routebookModel';
+import { adoptNewerServerVersionScalars, buildRouteTrustState, canEditRoutebook, createDraftStop, isUsableClaim, stopKey } from './routebookModel';
 import { useRoutebookActions } from './useRoutebookActions';
 import { useRoutebookEnrichment } from '../../lib/useRoutebookEnrichment';
 import OfflineBanner from './OfflineBanner';
@@ -53,12 +53,13 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
   const [showShare, setShowShare] = useState(false);
   const [showPrintSheet, setShowPrintSheet] = useState(false);
   const [poiDetailStop, setPoiDetailStop] = useState(null);
+  const [poiFocusProducts, setPoiFocusProducts] = useState(false);
+  const [refreshingCompanions, setRefreshingCompanions] = useState(false);
   const [editingStop, setEditingStop] = useState(null);
   const [replacingStop, setReplacingStop] = useState(null);
   const [showAdjustChat, setShowAdjustChat] = useState(false);
   const [dayAction, setDayAction] = useState(null);
   const [draggedStopId, setDraggedStopId] = useState(null);
-  const [tileWarning, setTileWarning] = useState('');
   const [mobileView, setMobileView] = useState('list');
   const routeId = routebook.publicId || routebook.id;
   const [liked, setLiked] = useState(() => Boolean(routeId) && getStoredFavorites(profile.id).some((item) => item?.routeId === routeId));
@@ -96,7 +97,7 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
           getStopTrustBadge(stop, trustState.tone)?.verified ||
           stop?.provenance?.reviewedPoi === true ||
           Number(stop?.provenance?.verifiedFactCount) > 0 ||
-          enrichment.claimsFor(stop).length > 0
+          enrichment.claimsFor(stop).some(isUsableClaim)
       ).length,
     [stops, trustState.tone, enrichment]
   );
@@ -219,7 +220,7 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
   const recordProductVisible = useCallback(
     (item, index) => {
       if (!item.analyticsReady) return;
-      const exposureRouteId = routebook.publicId || routebook.id || routebook.title;
+      const exposureRouteId = canonicalTelemetryRouteId(routebook);
       const productId = item.id || `${item.provider}-${item.title}`;
       const key = `${exposureRouteId}:${productId}`;
       if (exposureRef.current.has(key)) return;
@@ -303,14 +304,43 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
     [routebook.city, setShareState]
   );
 
+  function openPoiDetail(stop) {
+    setPoiFocusProducts(false);
+    setPoiDetailStop(stop);
+  }
+
+  function handleInspectStopProduct(stopId, stopName) {
+    const id = stopKey(stopId);
+    const stop = (id && stops.find((item) => stopKey(item.id) === id)) || stops.find((item) => item.name === stopName);
+    if (!stop) return;
+    setPoiFocusProducts(true);
+    setPoiDetailStop(stop);
+  }
+
+  function handleMapSelect(id) {
+    setSelectedId(id);
+    if (!isDesktop) return;
+    document.querySelector(`[data-stop-card="${CSS.escape(String(id))}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function refreshCompanions() {
+    if (refreshingCompanions) return;
+    setRefreshingCompanions(true);
+    try {
+      await actions.refreshCompanionFeedback();
+    } finally {
+      setRefreshingCompanions(false);
+    }
+  }
+
   const handlers = {
     select: setSelectedId,
     openCard: (stop) => {
       setSelectedId(stop.id);
-      if (!isDesktop) setPoiDetailStop(stop);
+      if (!isDesktop) openPoiDetail(stop);
     },
     navigateStop: navigateToStop,
-    detail: setPoiDetailStop,
+    detail: openPoiDetail,
     edit: (stop) => setEditingStop({ stop, isNew: false }),
     replace: (stop) => setReplacingStop(stop),
     moveStop: actions.moveStop,
@@ -370,7 +400,7 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
         onShare={openShare}
       />
 
-      <div className="mx-auto max-w-[1376px] items-start lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(420px,560px)] lg:gap-8 lg:px-8 lg:pt-7 lg:pb-20">
+      <div className="mx-auto max-w-[1376px] items-start lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,42%)] xl:grid-cols-[minmax(0,1fr)_minmax(440px,540px)] lg:gap-8 lg:px-8 lg:pt-7 lg:pb-20">
         <div
           aria-hidden={mapMode || undefined}
           className={cn(
@@ -390,6 +420,9 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
               canRedo={actions.canRedo}
               activeDay={activeDay}
               onMode={actions.applyModeReorder}
+              onShiftLater={() => actions.shiftDayStart(60, activeDay)}
+              adjustFeedback={actions.adjustFeedback}
+              onDismissAdjustFeedback={actions.clearAdjustFeedback}
               onAddStop={() => setEditingStop({ stop: createDraftStop(routebook, activeDay), isNew: true })}
               onApplyVariant={actions.applyVariant}
               onUndo={actions.undoEdit}
@@ -402,6 +435,12 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
           )}
           <PreTripConciergeCard
             routebook={routebook}
+            products={productCards}
+            productCount={routeProducts.length}
+            onInspectStopProduct={handleInspectStopProduct}
+            onJumpToProducts={
+              routeProducts.length ? () => document.getElementById('route-products-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined
+            }
             claimsForStop={(stop) => enrichment.claimsFor(stop)}
             verifiedStopCount={verifiedStopCount}
             canEdit={canEdit}
@@ -420,11 +459,10 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
           />
 
           {canEdit &&
-            Array.isArray(routebook?.companions) &&
-            routebook.companions.length > 0 &&
+            Boolean(routeId) &&
+            Boolean(routebook.companions?.length || routebook.visibility === 'unlisted' || routebook.shareUrl || routebook.friendShareUrl) &&
             (() => {
               const comp = summarizeCompanionResponses(routebook, routebook.companions, routeConfirmEntries);
-              if (!comp.memberCount) return null;
               return (
                 <section
                   data-testid="owner-companion-card"
@@ -432,8 +470,13 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
                   className="mt-3 rounded-card border border-line bg-sky-soft/50 px-3.5 py-3 text-sm"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <strong className="font-extrabold text-ink">同行伙伴表态 · {comp.memberNames.join('、')}</strong>
-                    <span className="text-xs font-semibold text-sky-ink">{comp.memberCount} 人已认领</span>
+                    <strong className="min-w-0 font-extrabold text-ink [overflow-wrap:anywhere]">
+                      同行伙伴表态{comp.memberCount ? ` · ${comp.memberNames.join('、')}` : ' · 暂无反馈'}
+                    </strong>
+                    <Button size="sm" variant="light" onClick={refreshCompanions} disabled={refreshingCompanions} aria-busy={refreshingCompanions}>
+                      <RefreshCw className={cn(refreshingCompanions && 'motion-safe:animate-spin')} aria-hidden="true" />
+                      {refreshingCompanions ? '刷新中…' : '刷新同行反馈'}
+                    </Button>
                   </div>
                   {comp.claimedSummary.length > 0 && (
                     <p className="mt-1.5 text-xs text-ink-2">
@@ -462,9 +505,9 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
                         </li>
                       ))}
                     </ul>
-                  ) : (
-                    <p className="mt-1 text-xs text-muted">大家对当前站点没有提出跳过意见，可放心按此动线出发。</p>
-                  )}
+                  ) : comp.memberCount > 0 ? (
+                    <p className="mt-1 text-xs text-muted">{comp.memberCount} 人参与，暂无需要调整的站点建议。</p>
+                  ) : null}
                 </section>
               );
             })()}
@@ -516,6 +559,8 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
           {dayStops.length ? (
             <StopList
               enrichment={enrichment}
+              products={productCards}
+              onInspectStopProduct={handleInspectStopProduct}
               confirm={confirm}
               stops={dayStops}
               routeLegs={routebook.routeLegs}
@@ -549,9 +594,8 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
                   days={dayEntries}
                   activeDay={activeEntry?.day}
                   selectedId={selectedId}
-                  onSelect={setSelectedId}
-                  onTileStatus={setTileWarning}
-                  fitPadding={mapMode ? { topLeft: [30, 80], bottomRight: [30, 300] } : { topLeft: [40, 70], bottomRight: [40, 70] }}
+                  onSelect={handleMapSelect}
+                  fitPadding={mapMode ? { topLeft: [30, 80], bottomRight: [30, 300] } : { topLeft: [64, 120], bottomRight: [80, 104] }}
                 />
               </Suspense>
               <div
@@ -617,16 +661,6 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
                       位置待确认
                     </span>
                   )}
-                </div>
-              )}
-              {tileWarning && (
-                <div
-                  className={cn(
-                    'absolute right-3.5 z-[600] max-w-[320px] rounded-xl bg-white/95 px-3 py-2 text-meta text-ink-2 shadow-card',
-                    mapMode ? 'top-[calc(64px+env(safe-area-inset-top))]' : 'top-16'
-                  )}
-                >
-                  {tileWarning}
                 </div>
               )}
             </div>
@@ -806,7 +840,20 @@ export default function RouteView({ routebook, setRoutebook, onSaved, onCustomiz
           />
         )}
         {showPrintSheet && <PrintItineraryDialog routebook={routebook} onClose={() => setShowPrintSheet(false)} />}
-        {poiDetailStop && <PoiDetail stop={poiDetailStop} routebook={routebook} onClose={() => setPoiDetailStop(null)} />}
+        {poiDetailStop && (
+          <PoiDetail
+            stop={poiDetailStop}
+            routebook={routebook}
+            products={productCards}
+            onInspectStopProduct={handleInspectStopProduct}
+            focusProducts={poiFocusProducts}
+            enrichedClaims={enrichment.claimsFor(poiDetailStop)}
+            onClose={() => {
+              setPoiDetailStop(null);
+              setPoiFocusProducts(false);
+            }}
+          />
+        )}
         {editingStop && (
           <StopEditor
             stop={editingStop.stop}

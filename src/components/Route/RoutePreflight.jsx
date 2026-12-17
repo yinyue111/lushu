@@ -1,7 +1,10 @@
 import {
   Baby,
+  BedDouble,
   CalendarClock,
+  Clock3,
   Compass,
+  ExternalLink,
   FileSearch,
   MapPinned,
   MessageSquareText,
@@ -9,6 +12,7 @@ import {
   Repeat2,
   Route as RouteIcon,
   ShieldCheck,
+  Ship,
   Sparkles,
   Ticket,
   Umbrella,
@@ -18,11 +22,13 @@ import {
   Undo2,
   Redo2,
   Trash2,
-  Bus
+  Bus,
+  X
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { predictionAverage, productLinkLabel } from './routebookModel';
+import { predictionAverage, productCategoryKind, productCtaLabel, productLinkLabel } from './routebookModel';
+import { isTongchengProduct } from '../../lib/products';
 import { useVisibleOnce } from '../../lib/useVisibleOnce';
 import { validationFallbackDetail, validationStateTone } from '../../lib/validationCopy';
 
@@ -180,14 +186,12 @@ function CheckTile({ icon: Icon, title, chip, tone, children }) {
   );
 }
 
-const MODES = [
-  { mode: '少走路', icon: Footprints },
-  { mode: '雨天', icon: Umbrella },
+const MORE_MODES = [
   { mode: '低预算', icon: WalletCards },
   { mode: '亲子', icon: Baby }
 ];
 
-/** Owner-only editing strip: two primary actions, everything else folded into 更多改法. */
+/** @param {Record<string, any>} props */
 export function EditToolbar({
   routebook,
   saving,
@@ -204,6 +208,9 @@ export function EditToolbar({
   onOpenChat,
   onPatchDay,
   onTransportPref,
+  onShiftLater = undefined,
+  adjustFeedback = undefined,
+  onDismissAdjustFeedback = undefined,
   activeDay
 }) {
   const variants = (routebook.variants ?? []).slice(0, 4);
@@ -211,7 +218,7 @@ export function EditToolbar({
   const dirty = /未保存/.test(syncLabel || '');
   const body = (
     <>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 lg:[&>button]:gap-1 lg:[&>button]:px-2 xl:[&>button]:gap-1.5 xl:[&>button]:px-2.5">
         <h2 id="edit-toolbar-title" className="sr-only">
           改路线
         </h2>
@@ -221,34 +228,70 @@ export function EditToolbar({
         <Button size="sm" variant="outline" onClick={onAddStop} disabled={saving}>
           <Plus /> 加一站
         </Button>
+        {onShiftLater && (
+          <Button size="sm" onClick={onShiftLater} disabled={saving}>
+            <Clock3 /> 晚点出发
+          </Button>
+        )}
+        <Button size="sm" onClick={() => onMode('雨天')} disabled={saving}>
+          <Umbrella className="lg:max-xl:hidden" /> 雨天
+        </Button>
+        <Button size="sm" onClick={() => onMode('少走路')} disabled={saving}>
+          <Footprints className="lg:max-xl:hidden" /> 少走路
+        </Button>
         {syncLabel && dirty && (
           <span role="status" className="rounded-full bg-lemon-soft px-2 py-0.5 text-xs font-semibold text-lemon-ink">
             {syncLabel}
           </span>
         )}
         <div className="ml-auto flex gap-0.5">
-          <Button size="sm" variant="ghost" disabled={!canUndo || saving} onClick={onUndo} aria-label="撤销">
+          <Button size="icon-sm" variant="ghost" disabled={!canUndo || saving} onClick={onUndo} aria-label="撤销">
             <Undo2 />
           </Button>
-          <Button size="sm" variant="ghost" disabled={!canRedo || saving} onClick={onRedo} aria-label="重做">
+          <Button size="icon-sm" variant="ghost" disabled={!canRedo || saving} onClick={onRedo} aria-label="重做">
             <Redo2 />
           </Button>
         </div>
       </div>
+      {adjustFeedback && (
+        <div className="mt-2 flex items-start gap-1 rounded-tile bg-sky-soft px-3 py-2 text-sm text-ink-2">
+          <div className="min-w-0 flex-1" role="status">
+            <strong className="text-ink">{adjustFeedback.title}</strong>
+            {adjustFeedback.lines.map((line) => (
+              <p key={line} className="mt-0.5 text-meta">
+                {line}
+              </p>
+            ))}
+          </div>
+          {adjustFeedback.changed && (
+            <Button size="sm" variant="light" disabled={!canUndo || saving} onClick={onUndo} aria-label="撤销本次调整">
+              撤销
+            </Button>
+          )}
+          {onDismissAdjustFeedback && (
+            <Button size="icon-sm" variant="ghost" onClick={onDismissAdjustFeedback} aria-label="关闭调整提示">
+              <X />
+            </Button>
+          )}
+        </div>
+      )}
       <details className="group mt-1.5 rounded-tile bg-canvas px-3 py-0.5">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-xs font-semibold text-ink-2 sm:min-h-9 [&::-webkit-details-marker]:hidden">
-          更多改法 <span className="font-normal text-muted">· 少走路、雨天、地铁优先、AI 重排</span>
+          更多改法 <span className="font-normal text-muted">· 低预算、亲子、地铁优先、AI 重排</span>
         </summary>
-        <p className="mt-2 text-meta font-semibold text-ink-2">一键重排（按规则，不耗次数）</p>
+        <p className="mt-2 text-meta font-semibold text-ink-2">按规则调整站点顺序（不消耗生成次数）</p>
         <div className="mt-1.5 flex flex-wrap gap-2">
-          {MODES.map(({ mode, icon: Icon }) => (
+          {MORE_MODES.map(({ mode, icon: Icon }) => (
             <Button key={mode} size="sm" onClick={() => onMode(mode)} disabled={saving}>
               <Icon /> {mode}
             </Button>
           ))}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => onTransportPref?.('transit')} disabled={saving}>
             <Bus /> 地铁优先
           </Button>
+          <span className="text-meta text-muted">仅切换交通偏好，保留站点顺序</span>
         </div>
         <p className="mt-3 text-meta font-semibold text-ink-2">让 AI 改（耗 1 次 AI 重排次数）</p>
         <div className="mt-1.5 flex flex-wrap gap-2">
@@ -298,15 +341,19 @@ export function EditToolbar({
   );
 }
 
-/** External search entries (F18: not verified products) — product cards (analytics preserved via onClick). */
+const PRODUCT_ICONS = { ticket: Ticket, boat: Ship, hotel: BedDouble, play: Compass, other: ExternalLink };
+const PRICE_NOTE = '价格与余量以落地页为准';
+
 export function RouteProducts({ products, onClick, onVisible = undefined }) {
   if (!products.length) return null;
+  const allTongcheng = products.every(isTongchengProduct);
   return (
-    <section aria-labelledby="products-title">
-      <h2 id="products-title" className="mt-7 mb-3 text-xl font-extrabold tracking-tight lg:mt-8 lg:text-2xl">
-        顺路可订（外部平台）
+    <section id="route-products-section" aria-labelledby="products-title" className="mt-7 scroll-mt-20 lg:mt-8">
+      <h2 id="products-title" className="text-xl font-extrabold tracking-tight lg:text-2xl">
+        {allTongcheng ? '顺路可订 · 同程旅行' : '顺路可订'}
       </h2>
-      <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:px-0">
+      <p className="mt-1 mb-3 text-meta text-muted">按当前行程匹配 · {PRICE_NOTE}</p>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {products.map((item, index) => (
           <RouteProductCard
             key={item.id || item.url || `${item.provider}-${item.title}-${index}`}
@@ -323,18 +370,29 @@ export function RouteProducts({ products, onClick, onVisible = undefined }) {
 /** @param {{ item: any, onClick: () => void, onVisible?: () => void }} props */
 function RouteProductCard({ item, onClick, onVisible }) {
   const ref = useVisibleOnce(() => onVisible?.());
+  return <ProductCardButton ref={ref} item={item} onClick={onClick} />;
+}
+
+/** @param {Record<string, any>} props */
+export function ProductCardButton({ item, onClick, ref }) {
+  const Icon = PRODUCT_ICONS[productCategoryKind(item)];
   return (
     <button
-      ref={/** @type {any} */ (ref)}
+      ref={ref}
       type="button"
+      disabled={!item.url}
       onClick={onClick}
-      className="w-64 shrink-0 rounded-card border border-line bg-white p-3.5 text-left shadow-card transition-shadow duration-200 hover:shadow-pop sm:w-auto"
+      className="group flex min-w-0 flex-col items-start gap-2 rounded-card border border-line bg-white p-3.5 text-left shadow-card transition-shadow hover:shadow-pop disabled:opacity-60"
     >
-      <Chip size="sm" tone="sky">
-        <Ticket /> {item.type}
+      <Chip size="sm" tone="sky" wrap className="text-xs">
+        <Icon aria-hidden="true" /> {productLinkLabel(item)}
       </Chip>
-      <b className="mt-2 line-clamp-2 block text-copy leading-snug">{item.title}</b>
-      <small className="mt-1 block text-meta text-muted">{[item.poi, item.price, productLinkLabel(item)].filter(Boolean).join(' · ')}</small>
+      <b className="text-copy leading-snug text-ink [overflow-wrap:anywhere]">{item.title}</b>
+      {item.matchReason && <span className="rounded-tile bg-canvas px-2 py-1 text-xs text-ink-2 [overflow-wrap:anywhere]">{item.matchReason}</span>}
+      {item.price && item.price !== PRICE_NOTE && <span className="text-meta text-muted">{item.price}</span>}
+      <span className="mt-auto inline-flex items-center gap-1.5 self-end rounded-full bg-primary-soft px-3 py-1.5 text-sm font-bold text-primary-strong group-hover:bg-primary-strong group-hover:text-white">
+        {productCtaLabel(item)} {item.url && <ExternalLink className="size-3.5" aria-hidden="true" />}
+      </span>
     </button>
   );
 }

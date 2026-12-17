@@ -57,7 +57,7 @@ test('transit window presets, prompt scheduleRules, and pre-trip conflict checks
       stay: '90 分钟',
       name: '法喜寺',
       cost: '10 元',
-      costInfo: { amount: 10, min: 10, max: 10, unit: 'ticket', known: true, text: '10 元' }
+      costInfo: { amount: 10, min: 10, max: 10, unit: 'ticket', known: true, source: 'user', text: '10 元' }
     },
     {
       id: 3,
@@ -66,7 +66,7 @@ test('transit window presets, prompt scheduleRules, and pre-trip conflict checks
       stay: '60 分钟',
       name: '知味观',
       cost: '50 元',
-      costInfo: { amount: 50, min: 50, max: 50, unit: 'meal', known: true, text: '50 元' }
+      costInfo: { amount: 50, min: 50, max: 50, unit: 'meal', known: true, source: 'user', text: '50 元' }
     }
   ];
   const windowInfo = analyzeTransitWindow(stops, ['Day 1', 'Day 2'], sanitized.constraints);

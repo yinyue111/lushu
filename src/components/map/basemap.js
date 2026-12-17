@@ -3,6 +3,8 @@
 // coordinates for GCJ-02 providers (高德) so markers line up with the tiles.
 import L from 'leaflet';
 
+export const MAP_LOADING_MESSAGE = '地图加载中…';
+
 /** @typedef {{ provider: string, coordinateSystem: 'wgs84' | 'gcj02', labels: boolean, maxZoom: number, attribution: string }} BasemapConfig */
 
 /** @type {BasemapConfig} */
@@ -16,7 +18,10 @@ let resolvedConfig = FALLBACK_CONFIG;
 export function loadBasemapConfig() {
   if (!configPromise) {
     configPromise = fetch('/api/map-tiles/config', { headers: { accept: 'application/json' } })
-      .then((response) => (response.ok ? response.json() : FALLBACK_CONFIG))
+      .then((response) => {
+        if (!response.ok) throw new Error('地图配置暂不可用');
+        return response.json();
+      })
       .then((data) => {
         resolvedConfig = {
           provider: String(data?.provider || FALLBACK_CONFIG.provider),
@@ -27,7 +32,10 @@ export function loadBasemapConfig() {
         };
         return resolvedConfig;
       })
-      .catch(() => FALLBACK_CONFIG);
+      .catch(() => {
+        configPromise = null;
+        return FALLBACK_CONFIG;
+      });
   }
   return configPromise;
 }
@@ -41,16 +49,33 @@ export function currentBasemapConfig() {
  * Adds the basemap to a Leaflet map and reports tile health.
  * @param {L.Map} map
  * @param {{ onStatus?: (message: string) => void, onConfig?: (config: BasemapConfig) => void }} [options]
- * @returns {() => void} cleanup
+ * @returns {(() => void) & { retry: () => void }} cleanup and manual retry
  */
 export function addBasemap(map, options = {}) {
   const { onStatus, onConfig } = options;
   let disposed = false;
   /** @type {L.TileLayer[]} */
   const layers = [];
-  loadBasemapConfig().then((config) => {
+  let activeConfig = null;
+  async function attachLayers() {
+    const config = await loadBasemapConfig();
     if (disposed) return;
+    activeConfig = config;
     let hadTileError = false;
+    let loadedAny = false;
+    let loadingTimer;
+    let settleTimer;
+    let safetyTimer;
+    function clearTimers() {
+      clearTimeout(loadingTimer);
+      clearTimeout(settleTimer);
+      clearTimeout(safetyTimer);
+    }
+    function finishLoading() {
+      clearTimers();
+      if (!hadTileError) onStatus?.('');
+      else onStatus?.(loadedAny ? '部分地图没加载出来，不影响查看站点和导航。' : '地图暂时加载不了，可以继续看站点列表和使用导航。');
+    }
     const base = L.tileLayer('/api/map-tiles/{z}/{x}/{y}.png', {
       maxZoom: config.maxZoom,
       errorTileUrl: '',
@@ -58,11 +83,33 @@ export function addBasemap(map, options = {}) {
       keepBuffer: 2,
       attribution: escapeHtml(config.attribution)
     });
-    base.on('loading', () => onStatus?.('地图加载中…'));
-    base.on('load', () => onStatus?.(hadTileError ? '部分地图没加载出来，不影响查看站点和导航。' : ''));
-    base.on('tileerror', () => {
-      hadTileError = true;
-      onStatus?.('地图暂时加载不了，可以继续看站点列表和使用导航。');
+    const events = {
+      loading() {
+        clearTimers();
+        hadTileError = false;
+        loadedAny = false;
+        onStatus?.('');
+        loadingTimer = setTimeout(() => {
+          if (!hadTileError && !loadedAny) onStatus?.(MAP_LOADING_MESSAGE);
+        }, 600);
+        safetyTimer = setTimeout(finishLoading, 6000);
+      },
+      tileload() {
+        loadedAny = true;
+        // 快速切天或缩放会取消在途瓦片，Leaflet 不一定发出整层 load。
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(finishLoading, 180);
+      },
+      load: finishLoading,
+      tileerror() {
+        hadTileError = true;
+        finishLoading();
+      }
+    };
+    base.on(events);
+    base.once('remove', () => {
+      clearTimers();
+      base.off(events);
     });
     base.addTo(map);
     layers.push(base);
@@ -77,12 +124,29 @@ export function addBasemap(map, options = {}) {
       layers.push(labels);
     }
     onConfig?.(config);
-  });
-  return () => {
-    disposed = true;
-    layers.forEach((layer) => layer.remove());
+  }
+  function removeLayers() {
+    layers.splice(0).forEach((layer) => layer.remove());
     onStatus?.('');
-  };
+  }
+  function retry() {
+    if (disposed || !layers.length) return;
+    // A redraw during an unfinished load may skip the next loading event.
+    if (!configPromise || activeConfig !== resolvedConfig || layers[0].isLoading()) {
+      removeLayers();
+      attachLayers();
+    } else {
+      layers.forEach((layer) => layer.redraw());
+    }
+  }
+  attachLayers();
+  return Object.assign(
+    () => {
+      disposed = true;
+      removeLayers();
+    },
+    { retry }
+  );
 }
 
 /**

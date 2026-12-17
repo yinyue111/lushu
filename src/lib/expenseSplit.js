@@ -12,14 +12,14 @@ export function normalizeTravelerName(value) {
     .slice(0, 20);
 }
 
-export function mergeTravelerRoster(saved = [], companionNames = []) {
-  const out = ['我'];
+export function mergeTravelerRoster(saved = [], companionNames = [], { includeDefaultSelf = true } = {}) {
+  const out = includeDefaultSelf ? ['我'] : [];
   for (const raw of [...companionNames, ...saved]) {
     const clean = normalizeTravelerName(raw);
     if (clean && !out.includes(clean)) out.push(clean);
     if (out.length >= 12) break;
   }
-  return out;
+  return out.length ? out : ['我'];
 }
 
 /**
@@ -163,24 +163,24 @@ export function parseExpenseAmount(value) {
   const text = String(value ?? '')
     .normalize('NFKC')
     .trim();
-  if (!text || /^(?:免费|免票)$/.test(text) || /(?<!\d)0(?:\.0+)?\s*元/.test(text)) return 0;
+  if (!text || /^(?:免费|免票)$/.test(text) || /(?<![\d.])0(?:\.0+)?\s*元/.test(text)) return 0;
   const m = /(\d+(?:\.\d{1,2})?)/.exec(text.replace(/,/g, ''));
   if (!m) return 0;
   const num = Number(m[1]);
   return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : 0;
 }
 
-function formatYuan(cents) {
+export function formatYuan(cents) {
   const yuan = Math.round(cents) / 100;
   return Number.isInteger(yuan) ? `${yuan}` : yuan.toFixed(2);
 }
 
 /**
  * 汇总打卡花费与补记开销，按分（整数）精确计算每人垫付、应付份额及最少转账方案。
- * @param {{ stops?: any[], latestByStop?: Map<string, any>, travelers?: string[], extraExpenses?: any[] }} [opts]
+ * @param {{ stops?: any[], latestByStop?: Map<string, any>, travelers?: string[], extraExpenses?: any[], includeDefaultSelf?: boolean }} [opts]
  */
-export function calculateExpenseSplit({ stops = [], latestByStop = new Map(), travelers = ['我'], extraExpenses = [] } = {}) {
-  const baseRoster = mergeTravelerRoster(travelers, []);
+export function calculateExpenseSplit({ stops = [], latestByStop = new Map(), travelers = ['我'], extraExpenses = [], includeDefaultSelf = true } = {}) {
+  const baseRoster = mergeTravelerRoster(travelers, [], { includeDefaultSelf });
   const entries = [];
 
   for (const stop of stops || []) {
@@ -189,7 +189,7 @@ export function calculateExpenseSplit({ stops = [], latestByStop = new Map(), tr
     if (!checkin || checkin.status === 'skipped' || checkin.worth === '跳过') continue;
     const amount = parseExpenseAmount(checkin.cost);
     if (!(amount > 0)) continue;
-    const paidBy = normalizeTravelerName(checkin.paidBy) || '我';
+    const paidBy = normalizeTravelerName(checkin.paidBy) || baseRoster[0];
     const rawSplit = Array.isArray(checkin.splitWith) ? checkin.splitWith.map(normalizeTravelerName).filter(Boolean) : [];
     entries.push({
       id: `checkin:${key}`,
@@ -204,7 +204,7 @@ export function calculateExpenseSplit({ stops = [], latestByStop = new Map(), tr
   for (const extra of extraExpenses || []) {
     const amount = parseExpenseAmount(extra?.amount);
     if (!(amount > 0)) continue;
-    const paidBy = normalizeTravelerName(extra?.paidBy) || '我';
+    const paidBy = normalizeTravelerName(extra?.paidBy) || baseRoster[0];
     const rawSplit = Array.isArray(extra?.splitWith) ? extra.splitWith.map(normalizeTravelerName).filter(Boolean) : [];
     entries.push({
       id: String(extra.id || `extra:${entries.length}`),
@@ -216,7 +216,7 @@ export function calculateExpenseSplit({ stops = [], latestByStop = new Map(), tr
     });
   }
 
-  const allPeople = mergeTravelerRoster([...baseRoster, ...entries.flatMap((e) => [e.paidBy, ...e.splitWith])], []);
+  const allPeople = mergeTravelerRoster([...baseRoster, ...entries.flatMap((e) => [e.paidBy, ...e.splitWith])], [], { includeDefaultSelf });
   const paidCents = new Map(allPeople.map((p) => [p, 0]));
   const shareCents = new Map(allPeople.map((p) => [p, 0]));
   let totalCents = 0;

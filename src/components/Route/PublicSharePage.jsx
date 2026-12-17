@@ -173,6 +173,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
           stops: [],
           latestByStop: new Map(),
           travelers: mergedTravelers,
+          includeDefaultSelf: false,
           extraExpenses: [...ownerExtras, ...(companionGroup?.sharedExpenses ?? []), ...localOwnNotSyncedYet]
         });
       })()
@@ -526,7 +527,7 @@ export default function PublicSharePage({ publicId, onBack, onSave, onUse, onCus
                 <div className="mt-3 grid gap-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-tile bg-canvas px-3 py-2 text-xs font-semibold text-ink-2">
                     <span>
-                      合计 <b className="num text-ink">{sharedAaResult.totalYuan}</b> 元 · {sharedAaResult.travelers.length} 人人均约{' '}
+                      合计 <b className="num text-ink">{sharedAaResult.totalYuan}</b> 元 · {sharedAaResult.travelers.length} 人 · 人均约{' '}
                       <b className="num text-ink">{sharedAaResult.perPersonYuan}</b> 元
                     </span>
                     <button

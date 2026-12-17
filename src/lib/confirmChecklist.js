@@ -90,7 +90,7 @@ export function collectRouteConfirmEntries(routebook, { claimsForStop = () => []
   const stops = Array.isArray(routebook?.stops) ? routebook.stops : [];
   const city = String(routebook?.city ?? '').trim();
   return stops.flatMap((stop) => {
-    const claims = claimsForStop(stop) || [];
+    const claims = (claimsForStop(stop) || []).filter((c) => c && !c.reported && c.status !== 'reported' && c.status !== 'disputed' && c.status !== 'pending');
     const checked = {
       price: claims.some((c) => c.field === 'price'),
       hours: claims.some((c) => c.field === 'hours')
@@ -98,6 +98,7 @@ export function collectRouteConfirmEntries(routebook, { claimsForStop = () => []
     const day = stop?.day || 'Day 1';
     return confirmItemsForStop(stop, { city, checked }).map((item) => ({
       item,
+      stopId: stop?.id ?? '',
       stopName: stop?.name || '',
       day
     }));

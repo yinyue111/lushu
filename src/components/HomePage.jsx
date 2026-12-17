@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trackFunnel } from '../lib/betaTelemetry.js';
-import { ArrowRight, Bell, Clock3, Compass, Link2, MapPin, Route, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, Bell, Compass, Link2, MapPin, Route, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
 import { Button } from './ui/button';
 import { Chip } from './ui/chip';
 import { cn } from './ui/cn';
@@ -10,7 +10,7 @@ import { routebookCardMeta } from '../lib/routebookCardMeta';
 import { SectionHeading } from './ui/section-heading';
 import { CityBackdrop } from './visual/CityBackdrop';
 import { hasCityPhotos, smallImage } from './visual/theme';
-import { curatedRouteToRoutebook, getCityPhotos, getCityRoutes, getCityStory, seasonNoteFor, trustedCities } from '../lib/content';
+import { curatedRouteToRoutebook, getCityPhotos, getCityRoutes, getCityStory, trustedCities } from '../lib/content';
 import { JZH_CITIES } from '../lib/chinaCities.js';
 import { isJzhCity } from '../lib/openCities.js';
 import { getCmsConfig, getRoutebooksByCity } from '../lib/api';
@@ -22,6 +22,79 @@ const themes = ['Citywalk', '美食拍照', '寺院茶山', '亲子慢游', '雨
 const durations = ['1 日', '2 天 1 晚', '3 天 2 晚'];
 // 同一会话内记住用户已选/输入的目的地，路由往返首页后恢复，优先于 CMS defaultCity。
 const HOME_CITY_STORAGE_KEY = 'trusted-routebook:home-city';
+
+const guideExamples = [
+  {
+    city: '苏州',
+    shortLabel: '苏州两日',
+    label: '苏州两日游',
+    text: '苏州两日游，第一天逛拙政园和苏州博物馆，傍晚去平江路。第二天去留园、山塘街，想留点时间听评弹。'
+  },
+  {
+    city: '杭州',
+    shortLabel: '杭州周末',
+    label: '杭州周末游',
+    text: '周末想去杭州玩两天，第一天从柳浪闻莺走到南宋御街，傍晚去西湖看日落。第二天去灵隐寺和龙井村，想留点时间喝茶。'
+  },
+  {
+    city: '南京',
+    shortLabel: '南京两日',
+    label: '南京人文两日',
+    text: '南京两日游，第一天逛南京博物院，傍晚去老门东和夫子庙。第二天去明孝陵、中山陵，想多留些时间看建筑。'
+  }
+];
+
+/** @param {{ guide: string, onChange: (text: string, city?: string) => void, compact?: boolean, disabled?: boolean }} props */
+export function GuideExamples({ guide, onChange, compact = false, disabled = false }) {
+  const [showHint, setShowHint] = useState(false);
+  const hasOwnText = guide.trim() && !guideExamples.some((item) => item.text === guide);
+  const title = compact ? '试试示例' : '试试示例攻略';
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1 text-xs font-semibold text-ink-2 sm:gap-1.5" role="group" aria-label={title}>
+      <span className="mr-0.5">{title}</span>
+      {guideExamples.map((item) => (
+        <button
+          key={item.city}
+          type="button"
+          disabled={disabled}
+          className={cn(
+            'min-h-11 rounded-full px-1.5 disabled:opacity-50 sm:min-h-8 sm:px-2.5',
+            guide === item.text ? 'bg-sky-soft text-sky-ink' : 'bg-canvas hover:bg-line'
+          )}
+          onClick={() => {
+            if (hasOwnText) {
+              setShowHint(true);
+              return;
+            }
+            setShowHint(false);
+            onChange(item.text, item.city);
+          }}
+        >
+          {compact ? item.shortLabel : item.label}
+        </button>
+      ))}
+      {guide.trim() && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            setShowHint(false);
+            onChange('');
+          }}
+          className="min-h-11 min-w-11 rounded-full px-2 hover:bg-canvas disabled:opacity-50 sm:min-h-8"
+        >
+          清空
+        </button>
+      )}
+      {showHint && hasOwnText && (
+        <span className="w-full text-sky-ink" role="status">
+          已保留你的正文。清空后就能试用示例。
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** @param {Record<string, any>} props */
 export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = undefined, onOpenDestination, onRefresh }) {
@@ -151,25 +224,28 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
           className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(10,12,16,.58)_0%,rgba(10,12,16,.52)_45%,rgba(10,12,16,.84)_100%)]"
           aria-hidden="true"
         />
-        <div className="mx-auto grid max-w-[1376px] grid-cols-[minmax(0,1fr)] gap-8 px-4 pt-10 pb-8 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-end lg:px-8 lg:pt-20 lg:pb-14">
+        <div className="mx-auto grid max-w-[1376px] grid-cols-[minmax(0,1fr)] gap-8 px-4 pt-10 pb-8 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-end lg:px-8 lg:pt-20 lg:pb-14 xl:grid-cols-[minmax(0,1fr)_520px]">
           <div className="text-white">
             <Chip tone="lemon" wrap>
               <MapPin /> {story.kicker.startsWith(city) ? story.kicker : `${city} · ${story.kicker}`}
             </Chip>
-            <h1 className="mt-4 text-display-md max-[359px]:text-display-sm leading-[1.15] font-extrabold tracking-tight [text-shadow:0_2px_18px_rgba(0,0,0,.25)] lg:text-display-xl">
+            <h1 className="mt-4 text-display-md max-[359px]:text-display-sm leading-[1.15] font-extrabold tracking-tight [text-shadow:0_2px_18px_rgba(0,0,0,.25)] lg:text-display-lg xl:text-display-xl">
               把收藏的攻略，
               <br />
               变成能照着走的路书
             </h1>
             <p className="mt-4 max-w-[36em] text-lead leading-relaxed text-white lg:text-lg">
-              {cmsConfig?.heroSubtitle || '粘贴小红书、抖音攻略或想去的地方，AI 按天排好路线和时间，并标出出发前要确认的营业时间和预约。'}
+              {cmsConfig?.heroSubtitle?.trim() || '贴入攻略，AI 按天生成顺路路书。出发前核对闭馆与预约，还能查看沿途的同程门票和酒店。'}
             </p>
-            <div className="mt-5 flex flex-wrap gap-2" aria-label={`${city} 路线数据`}>
+            <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="路书功能">
               <Chip tone="glass" wrap>
-                <ShieldCheck /> 评分只来自真去过的人
+                <Link2 /> 攻略直接导入
               </Chip>
               <Chip tone="glass" wrap>
-                <Clock3 /> {seasonNoteFor(story)}
+                <ShieldCheck /> 出发前核对
+              </Chip>
+              <Chip tone="glass" wrap>
+                <Ticket /> 顺路看门票和酒店
               </Chip>
             </div>
             {cmsConfig?.announcements?.length > 0 && (
@@ -190,7 +266,7 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
                 value={guideSeed}
                 onChange={(event) => setGuideSeed(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     startFromImport();
                   }
@@ -201,6 +277,14 @@ export default function HomePage({ books, onNewBook, onOpenBook, onCustomize = u
                 className={`${inputClass} mt-1.5 min-h-[76px] resize-none`}
               />
             </label>
+            <GuideExamples
+              compact
+              guide={guideSeed}
+              onChange={(text, exampleCity) => {
+                setGuideSeed(text);
+                if (exampleCity) commitCity(exampleCity);
+              }}
+            />
             {!account && guideSeed.trim() && (
               <p className="mt-2 text-meta font-semibold leading-snug text-ink-2" role="status">
                 {loginRequired ? '下一步会请你登录，攻略会留着。' : '登录后路书会同步到账号，换设备也能看。'}

@@ -1,4 +1,4 @@
-// Phase-1 dashboard: exactly 3 numbers (PRD P1). Definitions are in docs/admin.md §5.
+// Admin overview. Keep individual product events and identities out of this response.
 import { AI_LOG_PATH, FUNNEL_LOG_PATH } from '../config/index.mjs';
 import { buildJourneyBehavior } from '../analytics/funnelEvents.mjs';
 import { buildProductAnalytics } from '../analytics/dashboard.mjs';
@@ -16,6 +16,10 @@ const TZ_OFFSET_MS = 8 * 3600000; // "today" = Asia/Shanghai calendar day (UTC+8
 export const startOfTodayMs = (now = Date.now()) => Math.floor((now + TZ_OFFSET_MS) / DAY) * DAY - TZ_OFFSET_MS;
 
 const rowModel = (row) => row?.model ?? row?.observability?.model ?? row?.provider?.model ?? '';
+const rowCurrency = (row) =>
+  String(row?.costEstimate?.currency || row?.observability?.costEstimate?.currency || 'USD')
+    .trim()
+    .toUpperCase();
 const rowCost = (row) => {
   const c = row?.costEstimate ?? row?.observability?.costEstimate;
   return c?.status === 'estimated' && Number.isFinite(c.amount) ? c.amount : null;
@@ -79,55 +83,107 @@ export async function pendingRatio(now = Date.now(), store = enrichStore()) {
 /** 3) Today's cost vs limit: generation (incl. admin test-runs, shown separately) + enrichment. Unknown costs counted, not guessed. */
 export function generationCostToday(rows, now = Date.now()) {
   const today = startOfTodayMs(now);
+  const totals = new Map();
   const out = { generationUsd: 0, testRunUsd: 0, unknownCostCount: 0, byModel: {} };
   for (const row of rows) {
     if (!['generate-routebook', 'patch-routebook', 'admin-test-run'].includes(row.kind)) continue;
-    if (!(Date.parse(row.createdAt ?? '') >= today)) continue;
+    const at = Date.parse(row.createdAt ?? '');
+    if (!(at >= today && at <= now)) continue;
     const cost = rowCost(row);
     if (cost == null) {
       // Every model call without a price is counted (successful or failed alike: both are billed by token).
       if (row.status !== 'cancelled' && row.deduplicated !== true) out.unknownCostCount += 1;
       continue;
     }
+    const currency = rowCurrency(row);
+    totals.set(currency, (totals.get(currency) ?? 0) + cost);
+    if (currency !== 'USD') continue;
     if (row.kind === 'admin-test-run') out.testRunUsd += cost;
     else out.generationUsd += cost;
     const model = rowModel(row) || 'unknown';
     out.byModel[model] = (out.byModel[model] ?? 0) + cost;
   }
-  return out;
+  return { ...out, byCurrency: Object.fromEntries(totals), mixedCurrency: totals.size > 1 };
+}
+
+export function costPerGeneratedBook(rows, now = Date.now(), since = now - 7 * DAY) {
+  const buckets = new Map();
+  let totalOk = 0;
+  let pricedCount = 0;
+  for (const row of rows) {
+    if (row?.kind !== 'generate-routebook' || row.status !== 'ok' || row.deduplicated === true) continue;
+    const at = Date.parse(row.createdAt ?? '');
+    if (!(at >= since && at <= now)) continue;
+    totalOk++;
+    const amount = rowCost(row);
+    if (amount == null) continue;
+    pricedCount++;
+    const currency = rowCurrency(row);
+    const bucket = buckets.get(currency) ?? { total: 0, count: 0 };
+    bucket.total += amount;
+    bucket.count++;
+    buckets.set(currency, bucket);
+  }
+  const byCurrency = Object.fromEntries([...buckets].map(([currency, bucket]) => [currency, { ...bucket, average: bucket.total / bucket.count }]));
+  return { totalOk, pricedCount, unpricedCount: totalOk - pricedCount, byCurrency, includesEnrichment: false };
+}
+
+export function projectDashboardProductAnalytics(raw) {
+  if (!raw) return null;
+  return {
+    totalExposures: raw.totalExposures,
+    rawExposureCount: raw.rawExposureCount,
+    unattributedExposureCount: raw.unattributedExposureCount,
+    totalClicks: raw.totalClicks,
+    rawClickCount: raw.rawClickCount,
+    duplicateClickCount: raw.duplicateClickCount,
+    unattributedClickCount: raw.unattributedClickCount,
+    overallCtr: raw.overallCtr,
+    ctrByProduct: (raw.ctrByProduct ?? []).map(({ key, label, exposureCount, clickCount, ctr }) => ({ key, label, exposureCount, clickCount, ctr })),
+    sampleScope: raw.sampleScope,
+    metricDefinition: raw.metricDefinition
+  };
 }
 
 export async function dashboard(now = Date.now()) {
-  const [rows, funnelRows, productAnalytics] = await Promise.all([
+  const [rows, funnelRows, productAnalytics, enrichSpend] = await Promise.all([
     readMatchingJsonLines(AI_LOG_PATH, (row) => Date.parse(row?.createdAt ?? '') >= now - 7 * DAY, 200000, 200000),
-    readMatchingJsonLines(FUNNEL_LOG_PATH, (row) => Date.parse(row?.createdAt ?? '') >= now - 7 * DAY, 100000, 100000).catch(() => []),
-    buildProductAnalytics(500).catch(() => null)
+    readMatchingJsonLines(FUNNEL_LOG_PATH, (row) => Date.parse(row?.createdAt ?? '') >= now - 7 * DAY, 100000, 100000).catch(() => null),
+    buildProductAnalytics(500)
+      .then(projectDashboardProductAnalytics)
+      .catch(() => null),
+    enrichStore()
+      .getSpend(now)
+      .catch(() => null)
   ]);
   const gen = generationCostToday(rows, now);
-  const enrichSpend = await enrichStore()
-    .getSpend(now)
-    .catch(() => ({ usd: 0 }));
   const limit = getConfig('cost.dailyLimitUsd');
-  const total = gen.generationUsd + gen.testRunUsd + Number(enrichSpend.usd || 0);
+  const enrichUsd = enrichSpend == null ? null : Number(enrichSpend.usd || 0);
+  const total = enrichUsd == null ? null : gen.generationUsd + gen.testRunUsd + enrichUsd;
   return {
     generatedAt: new Date(now).toISOString(),
     warnings: dashboardWarnings(),
     proxyMisconfig: proxyMisconfigMonitor().state(),
     successRate: successRate(rows, now),
     pendingRatio: await pendingRatio(now),
-    journeyFunnel: buildJourneyBehavior(funnelRows, { sinceMs: now - 7 * DAY }),
+    journeyFunnel: funnelRows == null ? null : buildJourneyBehavior(funnelRows, { sinceMs: now - 7 * DAY }),
+    journeyFunnelError: funnelRows == null,
     productAnalytics,
+    productAnalyticsError: productAnalytics == null,
+    enrichSpendError: enrichSpend == null,
     cost: {
       ...gen,
-      enrichUsd: Number(enrichSpend.usd || 0),
-      enrichDay: enrichSpend.day ?? null,
+      perBookWeek: costPerGeneratedBook(rows, now),
+      perBookToday: costPerGeneratedBook(rows, now, startOfTodayMs(now)),
+      enrichUsd,
+      enrichDay: enrichSpend?.day ?? null,
       enrichBudgetUsd: getConfig('enrich.dailyBudgetUsd'),
       totalUsd: total,
       // Ops estimate: 「估算 $X」 or 「估算 $X，另有 N 次没有单价」 (not invoice reconciliation).
       lowerBound: gen.unknownCostCount > 0,
       dailyLimitUsd: limit || null,
-      ratio: limit ? total / limit : null,
-      cap: costCapState({ knownUsd: total, unknownCostCount: gen.unknownCostCount })
+      ratio: limit && total != null ? total / limit : null,
+      cap: total == null ? null : costCapState({ knownUsd: total, unknownCostCount: gen.unknownCostCount })
     }
   };
 }

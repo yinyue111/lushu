@@ -118,7 +118,7 @@ export default function RouteHero({
         </div>
       </div>
 
-      <div className="mx-auto flex min-h-64 max-w-[1376px] items-end gap-8 px-[18px] pt-16 pb-9 lg:min-h-[340px] lg:px-8 lg:pt-20 lg:pb-8">
+      <div className="mx-auto flex min-h-64 max-w-[1376px] items-end gap-8 px-[18px] pt-16 pb-9 lg:min-h-[240px] lg:px-8 lg:pt-16 lg:pb-5">
         <div className="min-w-0 flex-1">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Chip tone="lemon">
@@ -129,7 +129,7 @@ export default function RouteHero({
             </Chip>
             {!(aiGenerated && trustState.tone === 'trial') && (
               <Chip tone="glass" title={trustState.shortLabel}>
-                <TrustIcon /> {trustState.tone !== 'verified' && stopCount > 0 ? `${stopCount} 个地点核对了 ${checkedStopCount} 个` : trustState.shortLabel}
+                <TrustIcon /> {trustState.tone !== 'verified' && stopCount > 0 ? `已核对 ${checkedStopCount}/${stopCount} 地点` : trustState.shortLabel}
               </Chip>
             )}
             <AigcChip routebook={routebook} draft={trustState.tone === 'trial'} withImage={!cover} />
@@ -157,7 +157,7 @@ export default function RouteHero({
             </p>
           )}
           {creatorName && (
-            <div className="mt-4 flex items-center gap-2.5 text-sm text-white lg:text-copy" data-testid="route-byline">
+            <div className="mt-4 flex items-center gap-2.5 text-sm text-white lg:mt-2 lg:text-copy" data-testid="route-byline">
               {/* B5: no avatar initial for the placeholder 「我」, so the byline reads once as 「我 · 草稿」. */}
               {nickname && (
                 <span className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-lemon to-[#ff9a3c] text-sm font-extrabold text-ink">
@@ -186,6 +186,16 @@ export default function RouteHero({
           <Button variant="primary" size="lg" className="h-14 text-title-xs" onClick={onStartTrip}>
             <Navigation /> 开始出行
           </Button>
+          <div className="flex gap-2.5">
+            <Button variant="glass" className="flex-1 px-3" onClick={onShare}>
+              <Share2 /> 邀请同行
+            </Button>
+            {actions?.openReview && (
+              <Button variant="glass" className="flex-1 px-3" onClick={actions.openReview}>
+                <BookOpen /> 游记与 AA
+              </Button>
+            )}
+          </div>
           <div className="flex gap-2.5">
             {canEdit ? (
               <>

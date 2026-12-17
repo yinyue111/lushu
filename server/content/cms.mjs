@@ -51,6 +51,15 @@ export function normalizeCmsConfig(input) {
   };
 }
 
+function productKeywords(value) {
+  const words = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[、,，;；\s]+/) : [];
+  return words
+    .filter((item) => typeof item === 'string')
+    .map((item) => truncateString(item, 40))
+    .filter(Boolean)
+    .slice(0, 20);
+}
+
 function normalizeProductCard(input = {}, index = 0, options = {}) {
   const now = options.now ?? new Date().toISOString();
   const preserveTimestamps = options.preserveTimestamps === true;
@@ -62,11 +71,8 @@ function normalizeProductCard(input = {}, index = 0, options = {}) {
   // 跨区契约：白名单透传外链落地信息，前端据此显示「外部搜索入口」等标签。
   // linkType 仅收枚举值，非法值直接丢弃而不是落库脏数据。
   const targetPoi = truncateString(input?.targetPoi, 80);
-  const rawKeywords = Array.isArray(input?.keywords) ? input.keywords : typeof input?.keywords === 'string' ? input.keywords.split(/[、,，;；\s]+/) : [];
-  const keywords = rawKeywords
-    .map((item) => truncateString(item, 40))
-    .filter(Boolean)
-    .slice(0, 20);
+  const keywords = productKeywords(input?.keywords);
+  const areaKeywords = productKeywords(input?.areaKeywords);
   const linkType = ['deep-link', 'seed-search', 'search'].includes(input?.linkType) ? input.linkType : '';
   const deepLinkStatus = truncateString(input?.deepLinkStatus, 40);
   return {
@@ -83,6 +89,9 @@ function normalizeProductCard(input = {}, index = 0, options = {}) {
     priority: clampNumber(input?.priority, 0, 1000, 100 - index),
     ...(targetPoi ? { targetPoi } : {}),
     ...(keywords.length ? { keywords } : {}),
+    ...(['poi', 'area', 'city'].includes(input?.matchScope) ? { matchScope: input.matchScope } : {}),
+    ...(areaKeywords.length ? { areaKeywords } : {}),
+    ...(typeof input?.isFreeReservation === 'boolean' ? { isFreeReservation: input.isFreeReservation } : {}),
     ...(linkType ? { linkType } : {}),
     ...(deepLinkStatus ? { deepLinkStatus } : {}),
     ...(typeof input?.analyticsReady === 'boolean' ? { analyticsReady: input.analyticsReady } : {}),
@@ -138,17 +147,20 @@ function hasSeedProductMarker(input = {}) {
 
 export async function resolveProductAttribution(input = {}) {
   const config = await readProductConfig();
-  const requestedId = stablePublicId(input?.productId || input?.id || input?.title, 'product');
+  const requestedId = input?.productId || input?.id ? stablePublicId(input.productId || input.id, 'product') : '';
   const requestedTitle = truncateString(input?.title || input?.productTitle || input?.product, 100);
-  const configProduct = config.products.find(
-    (item) => item.status !== 'paused' && (item.id === requestedId || (requestedTitle && item.title === requestedTitle))
-  );
+  const active = config.products.filter((item) => item.status === 'active');
+  let configProduct = active.find((item) => item.id === requestedId);
+  if (!configProduct && requestedTitle) {
+    const matches = active.filter((item) => item.title === requestedTitle);
+    if (matches.length === 1) configProduct = matches[0];
+  }
   if (!configProduct && !hasSeedProductMarker(input)) {
     throw createHttpError('商品归因不存在或已暂停', 400, 'UNKNOWN_PRODUCT');
   }
   const seedFallback = !configProduct;
   const product = configProduct ?? {
-    id: requestedId,
+    id: requestedId || stablePublicId(requestedTitle, 'product'),
     type: truncateString(input?.type, 30) || '种子推荐',
     title: requestedTitle || '种子商品卡',
     poi: truncateString(input?.poi || input?.targetPoi || input?.stopName, 80) || '目的地',

@@ -1,13 +1,23 @@
 // 「替你查好」行前助手：根据出行日期自动推算每天星期几、排查闭馆日冲突、提炼预约提前量与系统已自动核对项。
 import { roadSummary } from './routeRoads.js';
-import { COST_UNITS, stopCostInfo } from './cost.js';
+import { COST_UNITS, costDisplay, stopCostInfo } from './cost.js';
 
 export function summarizeCostByCategory(stops = []) {
   const buckets = new Map();
   for (const stop of Array.isArray(stops) ? stops : []) {
+    if (costDisplay(stop).pending) continue;
     const info = stop?.verifiedPrice?.costInfo?.known ? stop.verifiedPrice.costInfo : stopCostInfo(stop);
     if (!info?.known || info.free || !(info.max > 0)) continue;
-    const unitKey = Object.hasOwn(COST_UNITS, info.unit) ? info.unit : 'other';
+    let unitKey = Object.hasOwn(COST_UNITS, info.unit) ? info.unit : 'other';
+    const name = String(stop?.name ?? '').trim();
+    if (
+      (!info.unit || info.unit === 'other') &&
+      !(info.items?.length > 1) &&
+      /(寺|庙|塔|园|院|博物馆|博物院|美术馆|纪念馆|展览中心|总统府|府|陵|宫|景区|游船|画舫|楼)$/.test(name) &&
+      !/餐|饭|面|咖啡|茶馆|街|路|巷|广场|书店/.test(name)
+    ) {
+      unitKey = 'ticket';
+    }
     const prev = buckets.get(unitKey) || { unit: unitKey, label: COST_UNITS[unitKey] || '其他', min: 0, max: 0, count: 0 };
     buckets.set(unitKey, {
       ...prev,
@@ -42,6 +52,30 @@ const KNOWN_RESERVATION_LEAD_DAYS = new Map([
   ['扬州中国大运河博物馆', 7]
 ]);
 const ALWAYS_OPEN_OVERRIDE_RE = /(全年无休|周一正常开放|每周一开放|不闭馆)/;
+
+function usableClaim(c) {
+  return c && !c.reported && !['reported', 'disputed', 'pending'].includes(c.status);
+}
+
+function claimNotes(claims) {
+  return (Array.isArray(claims) ? claims : [])
+    .filter(usableClaim)
+    .map((c) => [c.value, c.display, c.note].filter(Boolean).join(' '))
+    .join('；');
+}
+
+function hasHoursDescription(stop) {
+  return [stop.verify, stop.risk]
+    .join('；')
+    .split(/[；;。，,\n]/)
+    .some(
+      (text) =>
+        !/待确认|未知|不详|是否|待核实/.test(text) &&
+        /全天开放|全年无休|开放至|闭馆|闭园|不开放|(?:周|星期)[一二三四五六日天].*(?:开放|休息|公休)|(?:开放|营业|开门|关门).*\d|\d.*(?:开放|营业|开门|关门)/.test(
+          text
+        )
+    );
+}
 
 function formatYmdLocal(date) {
   const y = date.getFullYear();
@@ -103,7 +137,7 @@ export function quickTripDatePresets(clock = new Date()) {
  * @param {any[]} [claims]
  */
 export function detectClosedWeekdays(stop, claims = []) {
-  const claimText = (Array.isArray(claims) ? claims : []).map((c) => `${c?.value ?? ''} ${c?.note ?? ''}`).join('；');
+  const claimText = claimNotes(claims);
   const combined = `${stop?.verify ?? ''}；${stop?.risk ?? ''}；${stop?.openHours?.note ?? ''}；${claimText}`;
   if (ALWAYS_OPEN_OVERRIDE_RE.test(combined) || stop?.openHours?.alwaysOpen) return { weekdays: [], reason: '' };
 
@@ -122,8 +156,7 @@ export function detectClosedWeekdays(stop, claims = []) {
 
   const name = String(stop?.name ?? '').trim();
   if (!closed.size && (KNOWN_MONDAY_CLOSED_RE.test(name) || KNOWN_MONDAY_CLOSED_NAMES.has(name))) {
-    closed.add(1);
-    matchedPhrase = '公立场馆通常周一闭馆';
+    return { weekdays: [1], reason: '按常规规则周一可能闭馆（节假日以官方公告为准）', isRuleDefault: true };
   }
 
   return {
@@ -137,23 +170,26 @@ export function detectClosedWeekdays(stop, claims = []) {
  * @param {any} stop
  * @param {any[]} [claims]
  */
-export function extractReservationLeadHint(stop, claims = []) {
-  const claimText = (Array.isArray(claims) ? claims : []).map((c) => `${c?.value ?? ''} ${c?.note ?? ''}`).join('；');
+export function extractReservationLeadInfo(stop, claims = []) {
+  const claimText = claimNotes(claims);
   const combined = `${stop?.verify ?? ''}；${stop?.risk ?? ''}；${stop?.costInfo?.note ?? ''}；${claimText}`;
-  if (/(不需|无需|不用|免)(?:要)?(?:提前)?(?:实名)?预约/.test(combined)) return '';
+  if (/(不需|无需|不用|免)(?:要)?(?:提前)?(?:实名)?预约/.test(combined)) return { hint: '', leadDays: null };
   const name = String(stop?.name ?? '').trim();
   const knownLead = KNOWN_RESERVATION_LEAD_DAYS.get(name);
-  if (!/预约/.test(combined) && !stop?.costInfo?.reservationRequired && !knownLead) return '';
+  if (!/预约/.test(combined) && !stop?.costInfo?.reservationRequired && !knownLead) return { hint: '', leadDays: null };
 
   const leadMatch = /提前\s*(\d+)\s*(?:[-~至到]\s*(\d+)\s*)?(天|日|小时)/.exec(combined);
   if (leadMatch) {
     const maxLead = Number(leadMatch[2] || leadMatch[1]);
     const unit = leadMatch[3] === '小时' ? '小时' : '天';
-    return `建议提前 ${maxLead} ${unit}预约`;
+    return { hint: `建议提前 ${maxLead} ${unit}预约`, leadDays: unit === '小时' ? maxLead / 24 : maxLead };
   }
-  if (knownLead) return `热门场馆建议提前 ${knownLead} 天关注官方放票`;
-  if (/公众号/.test(combined)) return '建议出发前在官方公众号预约';
-  return '建议提前查好官方预约放票时间';
+  if (knownLead) return { hint: `热门场馆建议提前 ${knownLead} 天关注官方放票`, leadDays: knownLead };
+  return { hint: /公众号/.test(combined) ? '建议出发前在官方公众号预约' : '建议提前查好官方预约放票时间', leadDays: null };
+}
+
+export function extractReservationLeadHint(stop, claims = []) {
+  return extractReservationLeadInfo(stop, claims).hint;
 }
 
 /**
@@ -186,9 +222,18 @@ export function analyzePreTripReadiness(routebook, { claimsForStop = () => [], v
 
   const closureConflicts = [];
   const reservationPlans = [];
+  let unknownHoursCount = 0;
+  let checkedFactStopCount = 0;
 
   for (const stop of stops) {
     const claims = claimsForStop(stop) || [];
+    // 公开接口会省略 filled 状态，只保留事实内容及已反馈标记。
+    const filled = claims.filter(
+      (c) =>
+        usableClaim(c) && (c.status === 'filled' || c.status === 'ops-verified' || (!c.status && (c.method === 'ops-verified' || c.value != null || c.display)))
+    );
+    if (filled.length || usableClaim(stop.verifiedPrice)) checkedFactStopCount++;
+    if (!stop.openHours && !hasHoursDescription(stop) && !filled.some((c) => c.field === 'hours')) unknownHoursCount++;
     const dayKey = stop.day || days[0] || 'Day 1';
     const sched = scheduleByDay.get(dayKey);
     const closedInfo = detectClosedWeekdays(stop, claims);
@@ -202,16 +247,20 @@ export function analyzePreTripReadiness(routebook, { claimsForStop = () => [], v
         dateShort: sched.dateShort,
         weekdayLabel: sched.weekdayLabel,
         reason: closedInfo.reason,
+        isRuleDefault: Boolean(closedInfo.isRuleDefault),
         suggestedDay: altDayEntry?.day || '',
         suggestedWeekday: altDayEntry?.weekdayLabel || ''
       });
     }
 
-    const resHint = extractReservationLeadHint(stop, claims);
+    const { hint: resHint, leadDays } = extractReservationLeadInfo(stop, claims);
     if (resHint) {
+      const daysUntilStop = daysUntilDeparture !== null && sched ? daysUntilDeparture + sched.index : null;
       let timingNote = resHint;
-      if (daysUntilDeparture !== null && daysUntilDeparture >= 0 && daysUntilDeparture <= 7) {
-        timingNote = daysUntilDeparture === 0 ? `今天出发 · ${resHint}` : `距出发还有 ${daysUntilDeparture} 天 · 现在可去预约`;
+      if (daysUntilStop === 0) timingNote = `今天游览 · ${resHint}`;
+      else if (daysUntilStop > 0) {
+        const reminder = leadDays && daysUntilStop <= leadDays ? `已进入参考预约窗口（${resHint}）` : resHint;
+        timingNote = `距该站还有 ${daysUntilStop} 天 · ${reminder}`;
       }
       reservationPlans.push({
         stopId: stop.id,
@@ -233,6 +282,8 @@ export function analyzePreTripReadiness(routebook, { claimsForStop = () => [], v
     daySchedules,
     closureConflicts,
     reservationPlans,
+    unknownHoursCount,
+    checkedFactStopCount,
     transitWindow,
     costBreakdown,
     roadComplete: road.expectedLegs > 0 && road.verifiedLegs >= road.expectedLegs && pendingCoords === 0,
@@ -259,13 +310,16 @@ function formatClockMinutes(totalMinutes) {
   return `${hh}:${mm}`;
 }
 
-function parseStayMinutesSimple(stay) {
+export function parseStopTimeRange(timeText) {
+  const [start, end] = String(timeText ?? '').split(/[-–—~～]/);
+  return { startMin: parseClockMinutes(start), endMin: parseClockMinutes(end) };
+}
+
+export function parseStayMinutesSimple(stay) {
   const text = String(stay ?? '');
   const hm = /(\d+(?:\.\d+)?)\s*(?:个?小时|h)/i.exec(text);
-  if (hm) return Math.round(Number(hm[1]) * 60);
-  const mm = /(\d+)\s*分钟/.exec(text);
-  if (mm) return Number(mm[1]);
-  return 60;
+  const mm = /(\d+)\s*(?:分钟?|m)/i.exec(text);
+  return hm || mm ? Math.round(Number(hm?.[1] ?? 0) * 60 + Number(mm?.[1] ?? 0)) : 60;
 }
 
 export function analyzeTransitWindow(stops = [], days = [], constraints = {}) {
@@ -296,7 +350,7 @@ export function analyzeTransitWindow(stops = [], days = [], constraints = {}) {
   let arrivalConflict = '';
   if (arrMin != null && firstDayStops.length) {
     const withStart = firstDayStops
-      .map((s) => ({ stop: s, startMin: parseClockMinutes(s?.time) }))
+      .map((s) => ({ stop: s, startMin: parseStopTimeRange(s?.time).startMin }))
       .filter((x) => x.startMin != null)
       .sort((a, b) => a.startMin - b.startMin);
     if (withStart.length && withStart[0].startMin < arrMin + 25) {
@@ -308,8 +362,8 @@ export function analyzeTransitWindow(stops = [], days = [], constraints = {}) {
   if (depMin != null && lastDayStops.length) {
     const withEnd = lastDayStops
       .map((s) => {
-        const sm = parseClockMinutes(s?.time);
-        return sm == null ? null : { stop: s, endMin: sm + parseStayMinutesSimple(s?.stay) };
+        const { startMin, endMin } = parseStopTimeRange(s?.time);
+        return startMin == null ? null : { stop: s, endMin: endMin ?? startMin + parseStayMinutesSimple(s?.stay) };
       })
       .filter(Boolean)
       .sort((a, b) => b.endMin - a.endMin);

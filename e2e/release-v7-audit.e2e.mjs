@@ -350,7 +350,7 @@ try {
 
     await page.goto(`${BASE}/destination/${encodeURIComponent('成都')}`);
     await page.getByText(/内测期间先开放江浙沪/).waitFor();
-    assert.equal(await page.getByRole('button', { name: /生成我的成都路书/ }).count(), 0, '成都 must hide generate CTA');
+    assert.equal(await page.getByRole('button', { name: /规划我的成都行程|生成我的成都路书/ }).count(), 0, '成都 must hide generate CTA');
     await runAxeAndCopyCheck(page, `destination-成都-${width}`, { checkOverflow: is360 });
 
     await page.goto(`${BASE}/destination/${encodeURIComponent('火星')}`);
@@ -364,7 +364,7 @@ try {
       await runAxeAndCopyCheck(page, `route-${routeId}-${width}`, { checkOverflow: is360 });
       if (routeId === 'hangzhou-westlake-tea') {
         const routeContrast = await measurePixelContrast(page, [
-          { label: `route-verified-chip-${width}`, selector: 'section span', hasText: '个地点核对了' },
+          { label: `route-verified-chip-${width}`, selector: 'section span', hasText: '已核对' },
           { label: `route-days-chip-${width}`, selector: 'section span', hasText: '天 ·' }
         ]);
         for (const c of routeContrast) {

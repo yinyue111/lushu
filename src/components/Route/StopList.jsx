@@ -14,6 +14,7 @@ import {
   Navigation,
   Pencil,
   Replace,
+  Ticket,
   Trash2,
   TriangleAlert
 } from 'lucide-react';
@@ -26,7 +27,8 @@ import { Chip } from '../ui/chip';
 import { cn } from '../ui/cn';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ui/menu';
 import { StopThumb } from '../visual/StopThumb';
-import { sourceEvidencePrediction, stopKey } from './routebookModel';
+import { isUsableClaim, sourceEvidencePrediction, stopKey } from './routebookModel';
+import { exactProductForStop } from '../../lib/products';
 import { StopTrustLine } from './StopProvenance';
 import { Notice } from '../ui/notice';
 import EnrichedFacts from './EnrichedFacts';
@@ -49,6 +51,8 @@ export default function StopList({
   routeLegs = [],
   transport = '',
   enrichment = null,
+  products = [],
+  onInspectStopProduct = undefined,
   confirm = null
 }) {
   const listRef = useRef(/** @type {HTMLOListElement | null} */ (null));
@@ -164,6 +168,8 @@ export default function StopList({
           handlers={handlers}
           draggedStopId={draggedStopId}
           enrichment={enrichment}
+          products={products}
+          onInspectStopProduct={onInspectStopProduct}
           confirm={confirm}
         />
       ))}
@@ -198,12 +204,16 @@ function StopRow({
   handlers,
   draggedStopId,
   enrichment,
+  products,
+  onInspectStopProduct,
   confirm = null,
   guideBacked = false
 }) {
   const trustBadge = getStopTrustBadge(stop, routeTrustTone);
   const enrichedClaims = enrichment ? enrichment.claimsFor(stop) : [];
-  const checked = { price: enrichedClaims.some((c) => c.field === 'price'), hours: enrichedClaims.some((c) => c.field === 'hours') };
+  const validClaims = enrichedClaims.filter(isUsableClaim);
+  const checked = { price: validClaims.some((c) => c.field === 'price'), hours: validClaims.some((c) => c.field === 'hours') };
+  const product = onInspectStopProduct && exactProductForStop(products, stop, confirm?.city);
   // A checked price replaces the cost line; checked hours remove 「开放时间待确认」 from the notes.
   const price = costDisplay(stop);
   // U8: never show 「价格待确认」 on the station row — it lives in 「出发前确认」.
@@ -247,7 +257,7 @@ function StopRow({
       <li
         data-stop-card={stop.id}
         className={cn(
-          'group grid scroll-mt-16 cursor-pointer grid-cols-[88px_minmax(0,1fr)] gap-3 rounded-card border border-line bg-white p-2.5 shadow-card transition-shadow duration-200 hover:shadow-pop motion-reduce:transition-none sm:grid-cols-[148px_minmax(0,1fr)] sm:gap-4 sm:p-3',
+          'group grid scroll-mt-16 cursor-pointer grid-cols-[88px_minmax(0,1fr)] gap-3 rounded-card border border-line bg-white p-2.5 shadow-card transition-shadow duration-200 hover:shadow-pop motion-reduce:transition-none sm:grid-cols-[124px_minmax(0,1fr)] sm:gap-4 sm:p-3 xl:grid-cols-[140px_minmax(0,1fr)]',
           selected && 'border-transparent shadow-[0_0_0_2px_var(--color-primary),var(--shadow-pop)]',
           draggedStopId && stopKey(draggedStopId) === stopKey(stop.id) && 'opacity-60'
         )}
@@ -351,9 +361,9 @@ function StopRow({
               )}
             </div>
           </div>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-meta text-ink-2 sm:text-sm">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-2 sm:text-sm">
             {[stop.time, stop.stay && `停留 ${formatStayText(String(stop.stay).replace(/^停留\s*/, ''))}`, costText].filter(Boolean).map((part, i) => (
-              <span key={part} className="inline-flex items-center gap-2">
+              <span key={part} className="inline-flex items-center gap-2 whitespace-nowrap">
                 {i > 0 && (
                   <span className="text-line-strong" aria-hidden="true">
                     ·
@@ -363,6 +373,18 @@ function StopRow({
                 {part}
               </span>
             ))}
+            {product && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center gap-1 rounded-full bg-primary-soft px-2.5 text-xs font-bold whitespace-nowrap text-primary-strong hover:underline sm:min-h-7"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onInspectStopProduct(stop.id, stop.name);
+                }}
+              >
+                <Ticket className="size-3.5" aria-hidden="true" /> {product.isFreeReservation ? '看预约' : '看门票'}
+              </button>
+            )}
           </p>
           {enrichment && <EnrichedFacts claims={enrichedClaims} onReport={enrichment.report} />}
           <StopTrustLine stop={stop} trust={trustBadge} verifiedCount={verifiedCount} approximate={approximate} className="mt-1.5" />
@@ -383,7 +405,17 @@ function StopRow({
               )}
             </details>
           )}
-          {confirm && <StopConfirmFold items={confirmItems} acks={confirm.acks} onToggle={confirm.toggle} />}
+          {confirm && (
+            <StopConfirmFold
+              items={confirmItems}
+              acks={confirm.acks}
+              onToggle={confirm.toggle}
+              stop={stop}
+              city={confirm.city}
+              products={products}
+              onInspectStopProduct={onInspectStopProduct}
+            />
+          )}
           {isGuideSupplement && canEdit && (
             <p className="mt-1.5 text-meta text-muted">
               你的攻略里没有这一站，是 AI 加的。
@@ -430,6 +462,8 @@ function LegRow({ from, to, roadLeg, transport = '', canEdit = false, handlers =
   const precise = isNavigableCoordinate(from) && isNavigableCoordinate(to);
   const label = /** @type {any} */ (routeLegLabel)(from, to, transport);
   const modeText = roadLeg ? roadLegLabel(roadLeg) : label;
+  const description = roadLeg ? modeText : precise ? label.replace('（路线还没查）', '') : '顺路衔接 · 点站点可直接导航';
+  const statusSuffix = description.match(/[（(]已查路线[）)]$/)?.[0];
   const estMinutes = !roadLeg && precise ? Number(/约\s*(\d+)\s*分钟/.exec(label)?.[1] || 0) : 0;
   const conflict = legScheduleConflict(from, to, roadLeg, estMinutes);
   const Icon = !precise
@@ -447,7 +481,10 @@ function LegRow({ from, to, roadLeg, transport = '', canEdit = false, handlers =
     >
       <span className="inline-flex items-center gap-2.5">
         <Icon className="size-[18px] shrink-0" aria-hidden="true" />
-        {roadLeg ? roadLegLabel(roadLeg) : precise ? label.replace('（路线还没查）', '') : '顺路衔接 · 点站点可直接导航'}
+        <span>
+          {statusSuffix ? description.slice(0, -statusSuffix.length) : description}
+          {statusSuffix && <span className="whitespace-nowrap">{statusSuffix}</span>}
+        </span>
       </span>
       {conflict && (
         <span

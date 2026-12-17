@@ -22,13 +22,15 @@ import { canSyncToCloud, getProfile } from '../../lib/profile';
 import { checkinStorageKey } from '../../lib/storage';
 import { normalizeTripStops, readTripSession, tripRoutebookId } from '../../lib/tripSession';
 import { flushAllCheckinQueues, isServerSyncedCheckin } from '../../lib/checkinQueue';
-import { buildXiaohongshuNote, renderReviewPoster, renderReviewSlideCards } from '../../lib/reviewNote';
+import { buildXiaohongshuNote, renderReviewPoster, renderReviewSlideCards, summarizeReviewJourney } from '../../lib/reviewNote';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 import {
   addExpenseTraveler,
   addExtraExpenseItem,
   calculateExpenseSplit,
   formatExpenseSplitSummary,
+  formatYuan,
+  parseExpenseAmount,
   readExpenseState,
   removeExtraExpenseItem
 } from '../../lib/expenseSplit';
@@ -37,6 +39,21 @@ import { cn } from '../ui/cn';
 import { StopThumb } from '../visual/StopThumb';
 import { CheckinPhoto } from '../visual/CheckinPhoto';
 import { dayTheme } from '../visual/theme';
+
+const reviewSections = [
+  { href: '#review-timeline', label: '行程记录' },
+  { href: '#review-aa-heading', label: 'AA 账单' },
+  { href: '#review-xhs-heading', label: '游记与海报' }
+];
+
+function jumpToReviewSection(event) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const heading = document.getElementById(event.currentTarget.hash.slice(1));
+  if (!heading) return;
+  event.preventDefault();
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+}
 
 /** @param {Record<string, any>} props */
 export default function ReviewPage({ routebook, onBack }) {
@@ -86,7 +103,7 @@ export default function ReviewPage({ routebook, onBack }) {
       ),
     [localCheckins, routeId, serverCheckins]
   );
-  const stops = tripSession?.stops?.length ? tripSession.stops : normalizeTripStops(routebook);
+  const stops = useMemo(() => (tripSession?.stops?.length ? tripSession.stops : normalizeTripStops(routebook)), [tripSession, routebook]);
   const latestByStop = useMemo(() => latestCheckinsByStop(checkins), [checkins]);
   const photoCheckins = useMemo(() => [...latestByStop.values()].filter((item) => String(item?.photoId ?? '').trim()), [latestByStop]);
   const isPublic = ['published', 'featured'].includes(routebook.publishStatus);
@@ -95,7 +112,7 @@ export default function ReviewPage({ routebook, onBack }) {
   const notPublicText = publishingDisabled
     ? '这个站点暂不开放公开发布，回顾分享页也先不开放。想给同行的人看，可以在路书页生成朋友链接。'
     : '这条路书还没发布。先在路书页发布，再生成公开回顾。';
-  const dayCount = new Set(stops.map((stop) => stop.day || 'Day 1')).size || 1;
+  const { dayCount, days, visitedCount: doneCount } = useMemo(() => summarizeReviewJourney(routebook, stops, latestByStop), [routebook, stops, latestByStop]);
 
   const stats = useMemo(() => computeStats(checkins, stops), [checkins, stops]);
   const companionNames = useMemo(
@@ -132,6 +149,12 @@ export default function ReviewPage({ routebook, onBack }) {
   );
   const aaSummaryText = useMemo(() => formatExpenseSplitSummary(routebook?.city, routebook?.title, aaResult), [routebook?.city, routebook?.title, aaResult]);
   const xhsNote = useMemo(() => buildXiaohongshuNote(routebook, stops, latestByStop, noteStyle), [routebook, stops, latestByStop, noteStyle]);
+  const progressLabel = xhsNote.fallbackPreview
+    ? '行程计划草稿 · 待打卡'
+    : xhsNote.isPartialProgress
+      ? `阶段记录 · 已打卡 ${doneCount}/${stops.length} 站`
+      : '完整回顾';
+  const isFallbackHome = !shareState.url && !routebook?.shareUrl && !(isPublic && routeId);
   const posterShareUrl = useMemo(() => {
     if (typeof window === 'undefined') return 'https://lushu.aiwuq.cn';
     if (shareState.url) return shareState.url;
@@ -171,11 +194,6 @@ export default function ReviewPage({ routebook, onBack }) {
     return () => ctrl.abort();
   }, [profile.id, cloudCapable, localTick]);
 
-  const days = [...new Set(stops.map((stop) => stop.day || 'Day 1'))];
-  const doneCount = stops.filter((stop) => {
-    const checkin = latestByStop.get(stopKeyForStop(stop));
-    return checkin && !(checkin.worth === '跳过' || checkin.status === 'skipped');
-  }).length;
   const heroStats = [
     { label: '打卡完成', value: `${doneCount}/${stops.length} 站` },
     stats.worthCount > 0 ? { label: '亲测值得', value: `${stats.worthCount} 处` } : null,
@@ -193,19 +211,20 @@ export default function ReviewPage({ routebook, onBack }) {
       </Button>
 
       <section className="relative isolate mt-3 overflow-hidden rounded-panel p-5 text-white shadow-pop lg:p-7">
-        <div className="absolute inset-0 -z-10 bg-[linear-gradient(135deg,#157a51_0%,#1e9e6a_45%,#1666c1_100%)]" aria-hidden="true" />
+        <div className="absolute inset-0 -z-10 bg-[linear-gradient(135deg,#12664b_0%,#125e53_45%,#175385_100%)]" aria-hidden="true" />
         <Flag className="absolute -right-6 -bottom-8 -z-10 size-48 text-white/10" strokeWidth={1.2} aria-hidden="true" />
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold backdrop-blur">
-          <ShieldCheck className="size-3.5" aria-hidden="true" /> 旅程回顾 · 按真实打卡统计
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-3 py-1 text-meta font-bold backdrop-blur">
+          {xhsNote.fallbackPreview ? <FileText className="size-4" aria-hidden="true" /> : <ShieldCheck className="size-4" aria-hidden="true" />}
+          {progressLabel}
         </span>
         <h1 className="mt-3 text-2xl leading-tight font-black tracking-tight lg:text-3xl">{routebook.title}</h1>
         <p className="mt-1 text-sm text-white/85">
-          {routebook.city} · {dayCount} 天 · {stops.length} 站 · 打卡 {doneCount} 站
+          {routebook.city} · {dayCount} 天 · {stops.length} 站
         </p>
         <dl
           className={cn(
             'mt-5 grid grid-cols-2 gap-2.5',
-            heroStats.length === 3 ? 'sm:grid-cols-3' : heroStats.length >= 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-2'
+            heroStats.length === 5 ? 'sm:grid-cols-5' : heroStats.length === 4 ? 'sm:grid-cols-4' : heroStats.length === 3 && 'sm:grid-cols-3'
           )}
         >
           {heroStats.map((item) => (
@@ -221,8 +240,21 @@ export default function ReviewPage({ routebook, onBack }) {
         )}
       </section>
 
-      <section className="mt-8" aria-labelledby="review-timeline">
-        <h2 id="review-timeline" className="text-xl font-extrabold">
+      <nav className="mt-4 flex flex-wrap items-center gap-2" aria-label="回顾页快捷导航">
+        {reviewSections.map(({ href, label }) => (
+          <a
+            key={href}
+            href={href}
+            onClick={jumpToReviewSection}
+            className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-white px-3 text-meta font-bold text-ink-2 hover:border-ink hover:text-ink sm:min-h-9 sm:px-4 sm:text-sm"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      <section className="mt-6" aria-labelledby="review-timeline">
+        <h2 id="review-timeline" tabIndex={-1} className="scroll-mt-24 text-xl font-extrabold">
           这一路怎么走的
         </h2>
         {days.map((day, dayIndex) => {
@@ -269,13 +301,13 @@ export default function ReviewPage({ routebook, onBack }) {
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                                 {!isServerSyncedCheckin(checkin) && <Tag tone="warn">待上传</Tag>}
                                 {checkin.worth && <Tag tone={checkin.worth === '值得' ? 'ok' : checkin.worth === '踩坑' ? 'bad' : 'warn'}>{checkin.worth}</Tag>}
-                                {checkin.queue && (
+                                {String(checkin.queue ?? '').trim() && (
                                   <span className="inline-flex items-center gap-1 text-ink-2">
                                     <Clock className="size-3.5 text-muted" aria-hidden="true" /> 排队{' '}
                                     {/^\d+$/.test(String(checkin.queue).trim()) ? `${String(checkin.queue).trim()} 分钟` : checkin.queue}
                                   </span>
                                 )}
-                                {checkin.cost && (
+                                {String(checkin.cost ?? '').trim() && (
                                   <span className="inline-flex items-center gap-1 text-ink-2">
                                     <Wallet className="size-3.5 text-muted" aria-hidden="true" />{' '}
                                     {/^\d+(?:\.\d+)?$/.test(String(checkin.cost).trim()) ? `${String(checkin.cost).trim()} 元` : checkin.cost}
@@ -338,7 +370,7 @@ export default function ReviewPage({ routebook, onBack }) {
       <section data-testid="review-aa-section" aria-labelledby="review-aa-heading" className="mt-8 rounded-panel border border-line bg-white p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="review-aa-heading" className="flex items-center gap-1.5 text-lg font-extrabold">
+            <h2 id="review-aa-heading" tabIndex={-1} className="flex scroll-mt-24 items-center gap-1.5 text-lg font-extrabold">
               <Wallet className="size-5 text-primary" aria-hidden="true" />
               同行记账与 AA 分摊
             </h2>
@@ -515,7 +547,7 @@ export default function ReviewPage({ routebook, onBack }) {
       <section data-testid="review-xhs-studio" aria-labelledby="review-xhs-heading" className="mt-8 rounded-panel border border-line bg-white p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 id="review-xhs-heading" className="flex items-center gap-1.5 text-lg font-extrabold">
+            <h2 id="review-xhs-heading" tabIndex={-1} className="flex scroll-mt-24 items-center gap-1.5 text-lg font-extrabold">
               <Sparkles className="size-5 text-primary" aria-hidden="true" />
               做成小红书 / 朋友圈游记
             </h2>
@@ -676,7 +708,7 @@ export default function ReviewPage({ routebook, onBack }) {
     }
     setShareState({ loading: true, message: '', url: '' });
     try {
-      // 服务端只信任已持久化并通过身份校验的打卡，忽略客户端上送的 checkins，因此不再传该字段。
+      // 服务端只采用已保存且身份已核对的打卡，无需再从客户端上传记录。
       const data = await createReviewShare({ routebookId: routeId, executionStops: stops, profileId: profile.id });
       const url = new URL(data.shareUrl, window.location.origin).toString();
       // 对比服务端回顾统计与本地记录数，提示未进入公开回顾的记录；
@@ -728,7 +760,7 @@ export default function ReviewPage({ routebook, onBack }) {
   async function generateTraveloguePoster() {
     setPosterState((prev) => ({ ...prev, busy: true, error: '' }));
     try {
-      const res = await renderReviewPoster(routebook, stops, latestByStop, { shareUrl: posterShareUrl, profileId: profile.id });
+      const res = await renderReviewPoster(routebook, stops, latestByStop, { shareUrl: posterShareUrl, profileId: profile.id, isFallbackHome });
       setPosterState({ busy: false, dataUrl: res.dataUrl, blob: res.blob, photoCount: res.photoCount ?? 0, error: '' });
       trackEvent('review_export', 'poster');
     } catch (err) {
@@ -739,7 +771,7 @@ export default function ReviewPage({ routebook, onBack }) {
   async function generateXiaohongshuSlides() {
     setSlidesState((prev) => ({ ...prev, busy: true, error: '' }));
     try {
-      const cards = await renderReviewSlideCards(routebook, stops, latestByStop, { shareUrl: posterShareUrl, profileId: profile.id });
+      const cards = await renderReviewSlideCards(routebook, stops, latestByStop, { shareUrl: posterShareUrl, profileId: profile.id, isFallbackHome });
       setSlidesState({ busy: false, cards, error: '' });
       trackEvent('review_export', 'slides');
     } catch (err) {
@@ -795,23 +827,25 @@ function sameRoute(item, routeId) {
 function computeStats(checkins, stops) {
   const stopIds = new Set((stops ?? []).map(stopKeyForStop));
   const latestRows = [...latestCheckinsByStop(checkins).entries()].filter(([key]) => stopIds.has(key)).map(([, row]) => row);
-  // 区分已服务端校验与本地待同步：待同步行保留展示，但不计入有效到达率。
+  // 待同步的本地记录保留展示，但不计入有效到达率。
   const syncedRows = latestRows.filter(isServerSyncedCheckin);
   const pendingCount = latestRows.length - syncedRows.length;
   const feedbackCheckins = latestRows.filter((c) => c.worth !== '跳过' && c.status !== 'skipped');
   const validCheckins = syncedRows.filter((c) => c.worth !== '跳过' && c.status !== 'skipped' && (c.arrival?.valid || c.arrivalConfidence === 'valid'));
   const completionRate = stops.length ? Math.min(100, Math.round((validCheckins.length / stops.length) * 100)) : 0;
 
-  let totalCost = 0;
-  let queueMinutes = [];
+  let totalCostCents = 0;
+  const queueMinutes = [];
   let pitfalls = 0;
   let worthCount = 0;
 
   for (const c of feedbackCheckins) {
-    const costNum = parseInt(String(c.cost ?? '').replace(/[^\d]/g, ''), 10);
-    if (costNum > 0) totalCost += costNum;
-    const queueNum = parseInt(String(c.queue ?? '').replace(/[^\d]/g, ''), 10);
-    if (queueNum > 0) queueMinutes.push(queueNum);
+    totalCostCents += Math.round(parseExpenseAmount(c.cost) * 100);
+    const queueMatch = String(c.queue ?? '')
+      .trim()
+      .match(/(?<![\d.-])\d+(?:\.\d+)?/);
+    const queueNum = queueMatch ? Number.parseFloat(queueMatch[0]) : Number.NaN;
+    if (Number.isFinite(queueNum) && queueNum >= 0) queueMinutes.push(queueNum);
     if (c.worth === '踩坑' || c.pitfall) pitfalls++;
     if (c.worth === '值得') worthCount++;
   }
@@ -823,7 +857,7 @@ function computeStats(checkins, stops) {
     validCount: validCheckins.length,
     worthCount,
     pitfallCount: pitfalls,
-    totalCost: totalCost > 0 ? `${totalCost} 元` : '未记账',
+    totalCost: totalCostCents > 0 ? `${formatYuan(totalCostCents)} 元` : '未记账',
     avgQueue,
     pitfalls: `${pitfalls} 条`,
     syncedCount: syncedRows.length,
@@ -853,9 +887,9 @@ function checkinKey(item) {
 /** @param {Record<string, any>} props */
 function HeroStat({ label, value }) {
   return (
-    <div className="rounded-tile bg-white/15 p-3 backdrop-blur">
-      <dt className="text-xs font-semibold text-white/85">{label}</dt>
-      <dd className="num mt-0.5 text-xl font-black">{value}</dd>
+    <div className="min-w-0 rounded-tile bg-white/10 p-3 backdrop-blur">
+      <dt className="text-meta font-semibold">{label}</dt>
+      <dd className="num mt-0.5 text-xl font-black break-words">{value}</dd>
     </div>
   );
 }

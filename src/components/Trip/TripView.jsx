@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Camera,
@@ -14,12 +14,14 @@ import {
   Navigation,
   RefreshCw,
   SkipForward,
+  Ticket,
   TriangleAlert,
   Undo2,
   Wallet,
   X
 } from 'lucide-react';
 import { costDisplay } from '../../lib/cost';
+import { exactProductForStop, useProductCards } from '../../lib/products.js';
 import { getMyCheckins, getPoiDining, getPoiKnowledge, recordJourneyEvent } from '../../lib/api';
 import { canSyncToCloud, getProfile, hasProfileCloudRegistrationConsent } from '../../lib/profile';
 import { useAccount } from '../Account/AccountProvider';
@@ -77,6 +79,8 @@ import {
 import { formatStayText } from '../../lib/routeMeta.js';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 
+const PoiDetail = lazy(() => import('../Route/PoiDetail'));
+
 export default function TripView({ routebook, onBack, onAdoptTrip = undefined, onReview }) {
   // 队列补传可能触发身份注册与本地数据迁移（profileId 变化），因此用 state 保存。
   const [profile, setProfile] = useState(() => getProfile());
@@ -104,6 +108,8 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
   const tripOpenRef = useRef('');
   const submittingCheckinRef = useRef(false);
   const [showCheckin, setShowCheckin] = useState(false);
+  const [productStop, setProductStop] = useState(null);
+  const productCards = useProductCards();
   const [modeNote, setModeNote] = useState('');
   const [activeStops, setActiveStops] = useState(initialStops);
   const [storageWarning, setStorageWarning] = useState('');
@@ -142,6 +148,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
   const currentCandidateProcessed = stops[clampedIdx] ? isLocallyProcessedCheckin(latestByStop.get(stopKeyForStop(stops[clampedIdx]))) : false;
   const effectiveIdx = !currentCandidateProcessed ? clampedIdx : firstOpenIndex >= 0 ? firstOpenIndex : clampedIdx;
   const current = stops[effectiveIdx];
+  const matched = useMemo(() => exactProductForStop(productCards, current, routebook?.city), [productCards, current, routebook?.city]);
   const next = stops[effectiveIdx + 1];
   const progressStats = useMemo(() => summarizeProgress(checkins, stops), [checkins, stops]);
   const progress = progressStats.progress;
@@ -247,7 +254,7 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch only when the identity or route changes; commitCheckins is recreated every render.
   }, [profile.id, profile.profileAccessToken, profile.accountUserId, routeId]);
 
-  // 平台 POI 库（运营审核过的修正知识与已核对餐饮点位）作为行中附近推荐来源；失败回退路书内候选。
+  // 附近推荐优先用平台已核对的地点和餐饮资料，读取失败时用路书内候选。
   useEffect(() => {
     if (!routebook?.city) return undefined;
     const ctrl = new AbortController();
@@ -625,6 +632,11 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
             <p className="truncate text-copy font-extrabold">{routebook.title}</p>
             <p className="truncate text-meta text-muted">{review}</p>
           </div>
+          {checkins.length === 0 && routebook.publishStatus !== 'featured' && onReview && (
+            <Button size="sm" variant="ghost" className="text-sky-ink max-sm:w-11 max-sm:px-0" onClick={onReview} title="查看行程回顾">
+              <BookOpen /> <span className="max-sm:sr-only">查看行程回顾</span>
+            </Button>
+          )}
           <TripSyncBadge state={tripCloud.state} />
           <span className="num shrink-0 rounded-full bg-ink px-3 py-1.5 text-sm whitespace-nowrap text-white">
             第 {effectiveIdx + 1}/{stops.length} 站
@@ -721,9 +733,16 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
               <Chip tone={isFinished ? 'ok' : 'primary'}>
                 {isFinished ? '全部完成' : currentProcessed ? checkinStatusLabel(currentLatest) : '现在在这一站'}
               </Chip>
-              <h1 id="trip-current-title" className="mt-2.5 text-display-sm leading-tight font-extrabold tracking-tight lg:text-display-md">
-                {current.name}
-              </h1>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h1 id="trip-current-title" className="min-w-0 text-display-sm leading-tight font-extrabold tracking-tight break-words lg:text-display-md">
+                  {current.name}
+                </h1>
+                {matched && (
+                  <Button variant="outline" size="sm" className="text-sky-ink" aria-haspopup="dialog" onClick={() => setProductStop(current)}>
+                    <Ticket /> {matched.isFreeReservation ? '查看预约页' : '查看本站门票'}
+                  </Button>
+                )}
+              </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {current.time && (
                   <Chip size="sm">
@@ -1093,6 +1112,17 @@ export default function TripView({ routebook, onBack, onAdoptTrip = undefined, o
         </Button>
       </div>
 
+      {productStop && (
+        <Suspense
+          fallback={
+            <span role="status" className="sr-only">
+              正在加载地点详情
+            </span>
+          }
+        >
+          <PoiDetail stop={productStop} routebook={routebook} products={productCards} focusProducts={true} onClose={() => setProductStop(null)} />
+        </Suspense>
+      )}
       <Drawer open={showCheckin} onOpenChange={setShowCheckin}>
         <DrawerContent title={`记录到达 · ${current.name}`} description="都是选填。开了 GPS 并确认你到了这里的记录，才计入路线可信度。">
           <CheckinForm

@@ -31,7 +31,7 @@ export default function DayStrip({ city, dayEntries, activeDay, onSelectDay }) {
         ref={scrollerRef}
         role="tablist"
         aria-label="按天查看"
-        className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pt-1.5 pb-2.5 sm:mx-[-4px] sm:gap-3.5 sm:px-1"
+        className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pt-1.5 pb-2.5 sm:-mx-1.5 sm:gap-3.5 sm:px-1.5"
       >
         {dayEntries.map((entry) => {
           const selected = entry.day === activeDay;
@@ -44,7 +44,8 @@ export default function DayStrip({ city, dayEntries, activeDay, onSelectDay }) {
               aria-selected={selected}
               onClick={() => onSelectDay(entry.day)}
               className={cn(
-                'relative isolate flex h-24 w-[200px] shrink-0 snap-start flex-col justify-end overflow-hidden rounded-card px-3.5 py-2.5 text-left text-white transition-shadow duration-200 hover:shadow-pop sm:h-[150px] sm:w-[calc((100%-28px)/3)] sm:min-w-[220px] sm:px-4 sm:py-3.5',
+                'relative isolate flex h-24 w-[200px] shrink-0 snap-start flex-col justify-end overflow-hidden rounded-card px-3.5 py-2.5 text-left text-white transition-shadow duration-200 hover:shadow-pop sm:h-[150px] sm:px-4 sm:py-3.5',
+                dayEntries.length === 2 ? 'sm:flex-1 sm:min-w-0' : 'sm:w-[calc((100%-28px)/3)] sm:min-w-[220px]',
                 selected && 'shadow-[0_0_0_3px_#fff,0_0_0_6px_var(--color-primary),var(--shadow-pop)]'
               )}
               style={cover ? undefined : { backgroundImage: `linear-gradient(135deg, ${entry.theme.from}, ${entry.theme.to})` }}

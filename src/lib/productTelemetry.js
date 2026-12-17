@@ -4,6 +4,10 @@ import { recordClick, recordExposure } from './api.js';
 const sessionId = `ps_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
 const exposures = new Map();
 
+export function canonicalTelemetryRouteId(routebook) {
+  return String(routebook?.publicId || routebook?.id || '').trim();
+}
+
 function keyFor(input) {
   return JSON.stringify([
     input.profileId || 'anonymous',

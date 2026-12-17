@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, CalendarPlus, Check, CloudRain, ExternalLink, Loader2, Mail, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { collectRouteConfirmEntries, groupConfirmItems, readAcks, writeAcks } from '../../lib/confirmChecklist';
 import { analyzePreTripReadiness, quickTripDatePresets } from '../../lib/preTripAdvisor';
+import { exactProductForStop, productsForRoutebook } from '../../lib/products';
+import { productCtaLabel } from './routebookModel';
 import { getCityWeather, saveRoutebookConfirmAcks } from '../../lib/api';
 import { trackEvent } from '../../lib/betaTelemetry.js';
 import { Button } from '../ui/button';
@@ -70,17 +72,40 @@ export function useConfirmAcks(
   return { acks, toggle };
 }
 
+function StopProductAction({ kind, stopId, stopName, city, products, onInspectStopProduct }) {
+  if (!onInspectStopProduct || (kind !== 'reservation' && kind !== 'price')) return null;
+  const product = exactProductForStop(products, { id: stopId, name: stopName }, city);
+  if (!product) return null;
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onInspectStopProduct(stopId, stopName);
+      }}
+      className="inline-flex min-h-11 items-center rounded-full bg-primary-soft px-3 text-meta font-bold whitespace-nowrap text-primary-strong hover:underline sm:min-h-9"
+    >
+      {productCtaLabel(product, kind === 'reservation' ? '看同程预约页' : undefined)}
+    </button>
+  );
+}
+
 export function ConfirmItemRow({
   item,
   acked,
   onToggle = undefined,
   stopName = '',
+  showStopName = true,
+  stopId = undefined,
+  city = '',
+  products = [],
+  onInspectStopProduct = undefined,
   dayLabel = '',
   readOnly = false,
   claimed = false,
   onToggleClaim = undefined
 }) {
-  const prefix = [dayLabel, stopName].filter(Boolean).join(' · ');
+  const prefix = [dayLabel, showStopName && stopName].filter(Boolean).join(' · ');
   return (
     <li className={cn('flex flex-wrap items-start gap-x-3 gap-y-1.5 py-2', acked && 'text-muted')}>
       <span className="min-w-0 flex-1 basis-48">
@@ -90,7 +115,7 @@ export function ConfirmItemRow({
         </span>
         {item.detail && <span className="block text-meta leading-snug text-muted">{item.detail}</span>}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5">
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
         <a
           href={item.action.url}
           target="_blank"
@@ -104,6 +129,7 @@ export function ConfirmItemRow({
           {item.action.label}
           <ExternalLink className="size-3.5" aria-hidden="true" />
         </a>
+        <StopProductAction kind={item.kind} stopId={stopId} stopName={stopName} city={city} products={products} onInspectStopProduct={onInspectStopProduct} />
         {readOnly ? (
           <>
             <span
@@ -156,27 +182,33 @@ export function ConfirmItemRow({
 }
 
 /** 单站卡片里的待确认项：已标「我知道了」的项与卡片已展示的「位置待确认」自动消隐；仅 1 项时直接摘要展示内容而非笼统的「（其他）」。 */
-export function StopConfirmFold({ items, acks, onToggle }) {
+export function StopConfirmFold({ items, acks, onToggle, stop = undefined, city = '', products = [], onInspectStopProduct = undefined }) {
   const unacked = items.filter((item) => item.kind !== 'position' && !acks.has(item.key));
   if (!unacked.length) return null;
-  const singleSnippet =
-    unacked.length === 1
-      ? String(unacked[0]?.detail || unacked[0]?.label || '')
-          .trim()
-          .slice(0, 22)
-      : '';
+  const singleSnippet = unacked.length === 1 ? String(unacked[0]?.detail || unacked[0]?.label || '').trim() : '';
   return (
     <details
       className="mt-2 rounded-card bg-canvas/80 px-2.5 py-1.5 text-sm text-ink-2 open:bg-canvas"
       onClick={(event) => event.stopPropagation()}
       onToggle={(event) => event.currentTarget.open && trackEvent('confirm_open')}
     >
-      <summary className="flex min-h-11 cursor-pointer list-none items-center truncate font-semibold text-muted [&::-webkit-details-marker]:hidden">
-        {singleSnippet ? `到场前留意：${singleSnippet}` : `到场前留意 ${unacked.length} 项`}
+      <summary className="flex min-h-11 min-w-0 cursor-pointer list-none items-center font-semibold text-muted [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 truncate">{singleSnippet ? `到场前留意：${singleSnippet}` : `到场前留意 ${unacked.length} 项`}</span>
       </summary>
       <ul className="m-0 list-none divide-y divide-line p-0">
         {unacked.map((item) => (
-          <ConfirmItemRow key={item.key} item={item} acked={false} onToggle={onToggle} />
+          <ConfirmItemRow
+            key={item.key}
+            item={item}
+            acked={false}
+            onToggle={onToggle}
+            stopId={stop?.id}
+            stopName={stop?.name}
+            showStopName={false}
+            city={city}
+            products={products}
+            onInspectStopProduct={onInspectStopProduct}
+          />
         ))}
       </ul>
     </details>
@@ -198,6 +230,10 @@ export function PreTripConciergeCard({
   onSaveReminder = undefined,
   onSendEmailReminder = undefined,
   onApplyMode = undefined,
+  products = [],
+  onInspectStopProduct = undefined,
+  onJumpToProducts = undefined,
+  productCount = onJumpToProducts ? productsForRoutebook(products, routebook).length : 0,
   entries = [],
   acks = new Set(),
   onToggleAck = undefined,
@@ -250,6 +286,15 @@ export function PreTripConciergeCard({
           出发准备 · 替你查好
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
+          {onJumpToProducts && productCount > 0 && (
+            <button
+              type="button"
+              onClick={onJumpToProducts}
+              className="min-h-11 rounded-full bg-primary-soft px-2.5 text-xs font-bold text-primary-strong hover:underline sm:min-h-8"
+            >
+              顺路可订（{productCount}）
+            </button>
+          )}
           {showRecheckBtn && (
             <button
               type="button"
@@ -298,12 +343,16 @@ export function PreTripConciergeCard({
 
       <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-bold">
         <span className="rounded-full bg-canvas px-2.5 py-1 text-ink-2">
-          已核对 {advisor.verifiedStopCount}/{advisor.totalStops} 站资料
+          地点已对上 {advisor.verifiedStopCount}/{advisor.totalStops} 站
         </span>
+        {advisor.checkedFactStopCount > 0 && (
+          <span className="rounded-full bg-sky-soft px-2.5 py-1 text-sky-ink">有来源事实 {advisor.checkedFactStopCount} 站</span>
+        )}
         {advisor.roadComplete && <span className="rounded-full bg-success-soft px-2.5 py-1 text-success-ink">站间车程已测算</span>}
         {hasDate && advisor.closureConflicts.length === 0 && (
           <span className="rounded-full bg-success-soft px-2.5 py-1 text-success-ink" data-testid="pretrip-no-closure">
-            按 {firstSched.dateShort}（{firstSched.weekdayLabel}）排查无闭馆冲突
+            按 {firstSched.dateShort}（{firstSched.weekdayLabel}）排查已有资料无闭馆冲突
+            {advisor.unknownHoursCount > 0 && `（另有 ${advisor.unknownHoursCount} 站开放时间待确认）`}
           </span>
         )}
         {advisor.costBreakdown?.text && (
@@ -396,7 +445,8 @@ export function PreTripConciergeCard({
               <span className="flex items-start gap-1.5">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
                 <span>
-                  替你查出闭馆冲突：{conflict.day}（{conflict.dateShort} {conflict.weekdayLabel}）「{conflict.stopName}」{conflict.reason}
+                  {conflict.isRuleDefault ? '按常见周一闭馆规则提醒' : '闭馆冲突'}：{conflict.day}（{conflict.dateShort} {conflict.weekdayLabel}）「
+                  {conflict.stopName}」{conflict.isRuleDefault ? '可能闭馆，请以场馆公告为准' : conflict.reason}
                 </span>
               </span>
               {canEdit && conflict.suggestedDay && onSwapDays && (
@@ -425,16 +475,38 @@ export function PreTripConciergeCard({
       )}
 
       {advisor.reservationPlans.length > 0 && (
-        <p className="mt-2 text-xs leading-relaxed text-ink-2">
-          <b className="font-bold">预约提醒：</b>
-          {advisor.reservationPlans
-            .slice(0, 3)
-            .map((plan) => `「${plan.stopName}」${plan.hint}`)
-            .join('；')}
-        </p>
+        <div className="mt-2 grid gap-1 text-xs leading-relaxed text-ink-2">
+          {advisor.reservationPlans.slice(0, 3).map((plan) => (
+            <div key={plan.stopId || `${plan.day}-${plan.stopName}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <span className="min-w-0 flex-1 basis-52">
+                <b>预约提醒</b> · {plan.stopName} · {plan.hint}
+              </span>
+              <StopProductAction
+                kind="reservation"
+                stopId={plan.stopId}
+                stopName={plan.stopName}
+                city={routebook.city}
+                products={products}
+                onInspectStopProduct={onInspectStopProduct}
+              />
+            </div>
+          ))}
+        </div>
       )}
 
-      {entries.length > 0 && <RouteConfirmBoard entries={entries} acks={acks} onToggle={onToggleAck} multiDay={multiDay} canSync={canSync} embedded />}
+      {entries.length > 0 && (
+        <RouteConfirmBoard
+          entries={entries}
+          acks={acks}
+          onToggle={onToggleAck}
+          multiDay={multiDay}
+          canSync={canSync}
+          embedded
+          city={routebook.city}
+          products={products}
+          onInspectStopProduct={onInspectStopProduct}
+        />
+      )}
     </section>
   );
 }
@@ -442,7 +514,17 @@ export function PreTripConciergeCard({
 /**
  * 置顶全行程必办清单：优先统计必须本人处理的「预约 / 开放时间 / 定位」项，票价估算与一般参考折叠在次级，不再出现夸张的 0/14。
  */
-export function RouteConfirmBoard({ entries, acks, onToggle, multiDay = false, canSync = false, embedded = false }) {
+export function RouteConfirmBoard({
+  entries,
+  acks,
+  onToggle,
+  multiDay = false,
+  canSync = false,
+  embedded = false,
+  city = '',
+  products = [],
+  onInspectStopProduct = undefined
+}) {
   if (!entries.length) return null;
   const essentialEntries = entries.filter(({ item }) => ESSENTIAL_CONFIRM_KINDS.has(item.kind));
   const optionalEntries = entries.filter(({ item }) => !ESSENTIAL_CONFIRM_KINDS.has(item.kind));
@@ -452,6 +534,20 @@ export function RouteConfirmBoard({ entries, acks, onToggle, multiDay = false, c
   const allDone = openCount === 0;
   const essentialGroups = groupConfirmItems(essentialEntries.length > 0 ? essentialEntries : entries);
   const optionalGroups = essentialEntries.length > 0 ? groupConfirmItems(optionalEntries) : [];
+  const renderEntry = ({ item, stopId, stopName, day }) => (
+    <ConfirmItemRow
+      key={item.key}
+      item={item}
+      stopId={stopId}
+      stopName={stopName}
+      dayLabel={multiDay ? day : ''}
+      acked={acks.has(item.key)}
+      onToggle={onToggle}
+      city={city}
+      products={products}
+      onInspectStopProduct={onInspectStopProduct}
+    />
+  );
 
   return (
     <details
@@ -478,11 +574,7 @@ export function RouteConfirmBoard({ entries, acks, onToggle, multiDay = false, c
       {essentialGroups.map((group) => (
         <section key={group.kind} className="mt-2.5">
           <h4 className="text-meta font-bold text-ink-2">{group.label}</h4>
-          <ul className="m-0 list-none divide-y divide-line p-0">
-            {group.items.map(({ item, stopName, day }) => (
-              <ConfirmItemRow key={item.key} item={item} stopName={stopName} dayLabel={multiDay ? day : ''} acked={acks.has(item.key)} onToggle={onToggle} />
-            ))}
-          </ul>
+          <ul className="m-0 list-none divide-y divide-line p-0">{group.items.map(renderEntry)}</ul>
         </section>
       ))}
       {optionalGroups.length > 0 && (
@@ -493,18 +585,7 @@ export function RouteConfirmBoard({ entries, acks, onToggle, multiDay = false, c
           {optionalGroups.map((group) => (
             <section key={group.kind} className="mt-2">
               <h4 className="text-meta font-bold text-ink-2">{group.label}</h4>
-              <ul className="m-0 list-none divide-y divide-line p-0">
-                {group.items.map(({ item, stopName, day }) => (
-                  <ConfirmItemRow
-                    key={item.key}
-                    item={item}
-                    stopName={stopName}
-                    dayLabel={multiDay ? day : ''}
-                    acked={acks.has(item.key)}
-                    onToggle={onToggle}
-                  />
-                ))}
-              </ul>
+              <ul className="m-0 list-none divide-y divide-line p-0">{group.items.map(renderEntry)}</ul>
             </section>
           ))}
         </details>
